@@ -84,6 +84,10 @@ class FakeServer {
 }
 
 Future<FakeServer> pumpApp(WidgetTester tester) async {
+  // A typical phone screen (390 x 844 logical pixels).
+  tester.view.physicalSize = const Size(1170, 2532);
+  tester.view.devicePixelRatio = 3;
+  addTearDown(tester.view.reset);
   SharedPreferences.setMockInitialValues({'demo_server': 'http://demo.test'});
   final prefs = await SharedPreferences.getInstance();
   final server = FakeServer();
@@ -118,6 +122,7 @@ void main() {
 
     await tester.enterText(find.byKey(const Key('plate')), 'up16ab1234');
     await tester.ensureVisible(find.byKey(const Key('pay')));
+    await tester.pump();
     await tester.tap(find.byKey(const Key('pay')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
@@ -140,6 +145,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.enterText(find.byKey(const Key('plate')), 'AB1');
     await tester.ensureVisible(find.byKey(const Key('pay')));
+    await tester.pump();
     await tester.tap(find.byKey(const Key('pay')));
     await tester.pump();
     expect(find.text('Enter your vehicle number, like UP16AB1234.'), findsOneWidget);
