@@ -1,0 +1,146 @@
+// ParkAhead local demo: the real edge-function handlers on an embedded Postgres,
+// a mock mall that sends signed ANPR events, and a browser gate simulator.
+// Run: npm run demo  ->  http://localhost:8787
+
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { readFileSync } from 'node:fs';
+import type { PGlite } from '@electric-sql/pglite';
+import { freshDb, asUser, SITE, USER_A } from './db.ts';
+import { PgliteStore } from './pglite-store.ts';
+import { handleBookingQr, handleQrScan, handleSiteWebhook, json, type Ctx } from '../supabase/functions/_shared/handlers.ts';
+import { signWebhook } from '../supabase/functions/_shared/webhook.ts';
+
+const PORT = Number(process.env.PORT ?? 8787);
+const QR_SECRET = 'dev-only-qr-secret';
+const page = () => readFileSync(new URL('./simulator.html', import.meta.url), 'utf8');
+const qrLib = () => readFileSync(new URL('../node_modules/qrcode-generator/qrcode.js', import.meta.url), 'utf8');
+
+let db: PGlite;
+let ctx: Ctx;
+
+async function boot() {
+  db = await freshDb();
+  ctx = {
+    store: new PgliteStore(db),
+    qrSecret: QR_SECRET,
+    now: () => new Date(),
+    // Demo sign-in: the simulator acts as one driver.
+    getUserId: async (req) => req.headers.get('x-demo-user'),
+  };
+}
+
+// PGlite has one connection, so requests run one at a time.
+let queue: Promise<unknown> = Promise.resolve();
+const serial = <T>(fn: () => Promise<T>): Promise<T> => {
+  const run = queue.then(fn, fn);
+  queue = run.catch(() => undefined);
+  return run;
+};
+
+const rows = async (sql: string, params: unknown[] = []) => (await db.query(sql, params)).rows;
+
+async function demoState() {
+  return json(200, {
+    now: new Date().toISOString(),
+    zones: await rows(`select * from public.zone_availability($1)`, [SITE]),
+    bookings: await rows(`
+      select b.id, b.vehicle_plate, b.status, z.code as zone, b.start_at, b.planned_end_at, b.hold_until,
+             b.entered_at, b.exited_at, b.parking_fee, b.booking_fee, b.commission, b.site_payout,
+             b.platform_revenue, b.total_payable, b.overstay_minutes, b.overstay_fee, b.duration_minutes
+      from public.bookings b join public.zones z on z.id = b.zone_id
+      order by b.created_at desc limit 12`),
+    events: await rows(`
+      select created_at, gate_code, direction, plate, source, decision, detail
+      from public.gate_events order by id desc limit 15`),
+    settings: (await rows(`select * from public.site_settings where site_id = $1`, [SITE]))[0],
+  });
+}
+
+async function demoBook(body: any) {
+  try {
+    const b = (await asUser(db, USER_A, `select * from public.create_booking($1, $2, $3)`,
+      [SITE, String(body.plate ?? ''), Number(body.minutes ?? 720)])).rows[0] as any;
+    await db.query(`select public.confirm_booking_payment($1, $2)`, [b.id, 'test_pay_' + Date.now()]);
+    return json(200, { booking_id: b.id });
+  } catch (e) {
+    return json(400, { error: (e as Error).message });
+  }
+}
+
+async function demoTimeTravel(body: any) {
+  const m = Math.max(0, Math.min(Number(body.minutes ?? 0), 60 * 24 * 3));
+  await db.query(`
+    update public.bookings set
+      start_at = start_at - make_interval(mins => $2), planned_end_at = planned_end_at - make_interval(mins => $2),
+      hold_until = hold_until - make_interval(mins => $2), entered_at = entered_at - make_interval(mins => $2),
+      payment_expires_at = payment_expires_at - make_interval(mins => $2)
+    where id = $1`, [body.booking_id, m]);
+  // In production the scheduler runs this every minute.
+  const r = (await rows(`select public.expire_bookings() as r`))[0];
+  return json(200, { shifted_minutes: m, expiry: r.r });
+}
+
+// The mock mall: what a mall's ANPR system would send when a camera reads a plate.
+async function mockMallAnpr(body: any) {
+  const integ = await ctx.store.getSiteIntegration(SITE);
+  const payload = JSON.stringify({
+    gate_code: body.direction === 'exit' ? 'G1-EXIT' : 'G1-ENTRY',
+    direction: body.direction, plate: body.plate, captured_at: new Date().toISOString(),
+  });
+  const ts = Math.floor(Date.now() / 1000);
+  const req = new Request(`http://localhost:${PORT}/functions/v1/site-webhook`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json', 'x-parkahead-site': SITE, 'x-parkahead-timestamp': String(ts),
+      'x-parkahead-signature': await signWebhook(integ!.webhook_secret, ts, payload),
+    },
+    body: payload,
+  });
+  return handleSiteWebhook(req, ctx);
+}
+
+function toRequest(req: IncomingMessage, body: Buffer): Request {
+  const headers = new Headers();
+  for (const [k, v] of Object.entries(req.headers)) if (v !== undefined) headers.set(k, Array.isArray(v) ? v.join(',') : v);
+  return new Request(`http://localhost${req.url}`, {
+    method: req.method, headers, body: req.method === 'GET' || req.method === 'HEAD' ? undefined : body,
+  });
+}
+
+async function route(req: Request): Promise<Response> {
+  const { pathname } = new URL(req.url);
+  const body = () => req.clone().json().catch(() => ({}));
+  switch (`${req.method} ${pathname}`) {
+    case 'GET /': return new Response(page(), { headers: { 'content-type': 'text/html; charset=utf-8' } });
+    case 'GET /vendor/qrcode.js': return new Response(qrLib(), { headers: { 'content-type': 'text/javascript' } });
+    case 'POST /functions/v1/booking-qr': return handleBookingQr(req, ctx);
+    case 'POST /functions/v1/gate-qr-scan': return handleQrScan(req, ctx);
+    case 'POST /functions/v1/site-webhook': return handleSiteWebhook(req, ctx);
+    case 'POST /mock-mall/anpr': return mockMallAnpr(await body());
+    case 'GET /demo/state': return demoState();
+    case 'POST /demo/book': return demoBook(await body());
+    case 'POST /demo/time-travel': return demoTimeTravel(await body());
+    case 'POST /demo/reset': await boot(); return json(200, { ok: true });
+    default: return json(404, { error: 'not_found' });
+  }
+}
+
+async function onRequest(req: IncomingMessage, res: ServerResponse) {
+  const chunks: Buffer[] = [];
+  for await (const c of req) chunks.push(c as Buffer);
+  try {
+    const r = await serial(() => route(toRequest(req, Buffer.concat(chunks))));
+    res.writeHead(r.status, Object.fromEntries(r.headers));
+    res.end(Buffer.from(await r.arrayBuffer()));
+  } catch (e) {
+    console.error(e);
+    res.writeHead(500, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: 'internal_error' }));
+  }
+}
+
+await boot();
+createServer(onRequest).listen(PORT, () => {
+  console.log(`ParkAhead demo running at http://localhost:${PORT}`);
+  console.log(`Demo mall: DLF Mall of India (4 app zones, 2,000 spaces). Ctrl+C to stop.`);
+});

@@ -24,6 +24,17 @@ from public.levels l
 cross join (select chr(64 + i) as letter, i as idx from generate_series(1, 6) i) z
 where l.site_id = '11111111-1111-4111-8111-111111111111';
 
+-- Gates. ANPR lanes belong to the mall's own system; QR scanners are the fallback.
+-- DEMO-ONLY device keys and webhook secret below. Replace them for any real site.
+insert into public.gates (site_id, code, direction, kind, device_key_hash) values
+  ('11111111-1111-4111-8111-111111111111', 'G1-ENTRY', 'entry', 'anpr', null),
+  ('11111111-1111-4111-8111-111111111111', 'G1-EXIT',  'exit',  'anpr', null),
+  ('11111111-1111-4111-8111-111111111111', 'Q1-ENTRY', 'entry', 'qr', encode(sha256('demo-scanner-entry'::bytea), 'hex')),
+  ('11111111-1111-4111-8111-111111111111', 'Q1-EXIT',  'exit',  'qr', encode(sha256('demo-scanner-exit'::bytea), 'hex'));
+
+insert into public.site_integrations (site_id, adapter, webhook_secret)
+values ('11111111-1111-4111-8111-111111111111', 'mock', 'demo-webhook-secret');
+
 insert into public.tariffs (site_id, name, mode, config, days_of_week, priority) values
   ('11111111-1111-4111-8111-111111111111', 'Weekday: Rs 70 per 12 hrs', 'flat_window',
    '{"price":70,"window_minutes":720,"repeat":true}', null, 0),

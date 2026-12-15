@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ParkAhead gate simulator</title>
+<script src="/vendor/qrcode.js"></script>
+<style>
+  :root {
+    --teal: #0f766e; --teal-soft: #ccfbf1; --amber: #d97706; --amber-soft: #fef3c7;
+    --red: #b91c1c; --red-soft: #fee2e2; --ink: #0f172a; --muted: #64748b; --line: #e2e8f0; --bg: #f8fafc;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); }
+  header { display: flex; align-items: center; gap: 16px; padding: 14px 24px; background: var(--teal); color: white; }
+  header h1 { font-size: 18px; margin: 0; letter-spacing: .2px; }
+  header .site { opacity: .85; }
+  header .spacer { flex: 1; }
+  main { display: grid; grid-template-columns: 340px 340px 1fr; gap: 16px; padding: 16px 24px; align-items: start; }
+  section { background: white; border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); margin: 0 0 12px; }
+  h3 { font-size: 14px; margin: 16px 0 8px; }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 8px 0 4px; }
+  input, select { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; }
+  button { font: inherit; padding: 8px 12px; border-radius: 8px; border: 1px solid var(--teal); background: var(--teal); color: white; cursor: pointer; }
+  button.ghost { background: white; color: var(--teal); }
+  button.small { padding: 4px 8px; font-size: 12px; }
+  button:disabled { opacity: .45; cursor: default; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .row > button { flex: 1; }
+  .card { border: 1px solid var(--line); border-radius: 10px; padding: 12px; margin-top: 12px; }
+  .money { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; font-size: 13px; }
+  .money .t { font-weight: 600; border-top: 1px solid var(--line); padding-top: 4px; margin-top: 2px; }
+  .muted { color: var(--muted); font-size: 12px; }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--line); }
+  .pill.reserved { background: var(--teal-soft); color: var(--teal); }
+  .pill.active { background: var(--amber-soft); color: var(--amber); }
+  .pill.completed { background: #e0e7ff; color: #3730a3; }
+  .pill.no_show, .pill.payment_expired, .pill.cancelled { background: var(--red-soft); color: var(--red); }
+  #qr { display: flex; justify-content: center; margin: 10px 0 4px; }
+  #qr svg { width: 160px; height: 160px; }
+  .token { font: 11px ui-monospace, monospace; word-break: break-all; color: var(--muted); }
+  .barrier { border-radius: 10px; padding: 14px; text-align: center; font-weight: 700; font-size: 16px; margin-top: 12px; background: var(--line); color: var(--muted); }
+  .barrier.open { background: var(--teal-soft); color: var(--teal); }
+  .barrier.shut { background: var(--red-soft); color: var(--red); }
+  .barrier.mall { background: #f1f5f9; color: #475569; }
+  .barrier small { display: block; font-weight: 500; font-size: 12px; margin-top: 4px; }
+  .zones { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .zone { border: 1px solid var(--line); border-radius: 10px; padding: 10px; }
+  .zone b { font-size: 15px; }
+  .bar { height: 8px; background: var(--line); border-radius: 4px; margin-top: 6px; overflow: hidden; }
+  .bar > i { display: block; height: 100%; background: var(--teal); }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th { text-align: left; color: var(--muted); font-weight: 600; padding: 6px 6px; border-bottom: 1px solid var(--line); }
+  td { padding: 6px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .err { color: var(--red); font-size: 12px; margin-top: 8px; min-height: 16px; }
+  .steps { margin: 0; padding-left: 18px; color: var(--muted); font-size: 12.5px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ParkAhead gate simulator</h1>
+  <span class="site">DLF Mall of India (demo) · zone A on each level is the app zone</span>
+  <span class="spacer"></span>
+  <button class="ghost small" id="reset">Reset demo</button>
+</header>
+
+<main>
+  <section>
+    <h2>Driver app</h2>
+    <label for="plate">Vehicle number</label>
+    <input id="plate" value="UP16AB1234">
+    <label for="minutes">Park for</label>
+    <select id="minutes">
+      <option value="60">1 hour</option>
+      <option value="240">4 hours</option>
+      <option value="720" selected>12 hours</option>
+      <option value="1440">24 hours</option>
+    </select>
+    <div class="row"><button id="book">Book and pay (test)</button></div>
+    <div class="err" id="bookErr"></div>
+
+    <div class="card" id="bookingCard" hidden>
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <b id="bPlate"></b><span class="pill" id="bStatus"></span>
+      </div>
+      <div class="muted" id="bZone"></div>
+      <div id="qr"></div>
+      <div class="token" id="qrToken"></div>
+      <h3>Price</h3>
+      <div class="money" id="bMoney"></div>
+      <h3>Move the clock for this booking</h3>
+      <div class="row">
+        <button class="ghost small" data-tt="30">+30 min</button>
+        <button class="ghost small" data-tt="61">+61 min</button>
+        <button class="ghost small" data-tt="840">+14 hrs</button>
+      </div>
+      <p class="muted">+61 min before entering shows a no-show. +14 hrs after entering a 12-hour booking shows overstay.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>Mall gates</h2>
+    <h3 style="margin-top:0">Mall's ANPR cameras (lane G1)</h3>
+    <label for="anprPlate">Plate the camera reads</label>
+    <input id="anprPlate" value="UP16AB1234">
+    <div class="row">
+      <button id="anprIn">Car at entry</button>
+      <button id="anprOut">Car at exit</button>
+    </div>
+    <p class="muted">Sent by the mock mall as a signed webhook, exactly as a real parking system would.</p>
+
+    <h3>QR scanners (lane Q1, fallback)</h3>
+    <div class="row">
+      <button id="qrIn" disabled>Scan QR at entry</button>
+      <button id="qrOut" disabled>Scan QR at exit</button>
+    </div>
+    <p class="muted">Scans the QR code shown in the driver app.</p>
+
+    <div class="barrier" id="barrier">Waiting for a car</div>
+    <div class="err" id="gateErr"></div>
+
+    <h3>Try this</h3>
+    <ol class="steps">
+      <li>Book and pay, then <b>Car at entry</b>: barrier opens.</li>
+      <li>Change the plate to a walk-in and press <b>Car at entry</b>: the mall's system decides.</li>
+      <li>Book with a QR code, <b>Scan QR at entry</b>, then scan again: refused.</li>
+      <li>Enter, press <b>+14 hrs</b>, then exit: overstay is billed.</li>
+    </ol>
+  </section>
+
+  <section>
+    <h2>Live view</h2>
+    <div class="zones" id="zones"></div>
+    <h3>Bookings</h3>
+    <table><thead><tr><th>Plate</th><th>Zone</th><th>Status</th><th>Paid</th><th>Site gets</th><th>Overstay</th></tr></thead>
+      <tbody id="bookings"></tbody></table>
+    <h3>Gate events</h3>
+    <table><thead><tr><th>Time</th><th>Gate</th><th>Plate</th><th>Via</th><th>Decision</th></tr></thead>
+      <tbody id="events"></tbody></table>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const DEMO_USER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+let current = null;   // { id, qr }
+let state = null;
+
+const rupees = (v) => '₹' + Number(v).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+const time = (s) => s ? new Date(s).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '';
+const label = (s) => String(s).replace(/_/g, ' ');
+
+async function api(path, body, headers = {}) {
+  const r = await fetch(path, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { 'content-type': 'application/json', ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const data = await r.json().catch(() => ({}));
+  return { ok: r.ok, status: r.status, data };
+}
+
+function showBarrier(res) {
+  const el = $('barrier');
+  const d = res.data || {};
+  $('gateErr').textContent = '';
+  if (!res.ok) {
+    el.className = 'barrier shut';
+    el.innerHTML = 'Barrier stays shut<small>' + label(d.error || 'error') + '</small>';
+    return;
+  }
+  const fee = Number(d.overstay_fee || 0);
+  const extra = fee > 0 ? ' · overstay ' + rupees(fee) + ' billed' : '';
+  if (d.open_barrier === true) { el.className = 'barrier open'; el.innerHTML = 'Barrier opens<small>' + label(d.decision) + extra + '</small>'; }
+  else if (d.open_barrier === false) { el.className = 'barrier shut'; el.innerHTML = 'Barrier stays shut<small>' + label(d.decision) + extra + '</small>'; }
+  else { el.className = 'barrier mall'; el.innerHTML = 'Not an app booking<small>walk-in: the mall\'s own system decides</small>'; }
+}
+
+function renderQr(token) {
+  $('qrToken').textContent = token || '';
+  $('qr').innerHTML = '';
+  if (!token) return;
+  if (window.qrcode) {
+    const q = qrcode(0, 'M'); q.addData(token); q.make();
+    $('qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+  }
+}
+
+function renderBooking() {
+  const b = current && state && state.bookings.find((x) => x.id === current.id);
+  $('bookingCard').hidden = !b;
+  $('qrIn').disabled = $('qrOut').disabled = !(current && current.qr);
+  if (!b) return;
+  $('bPlate').textContent = b.vehicle_plate;
+  $('bStatus').textContent = label(b.status);
+  $('bStatus').className = 'pill ' + b.status;
+  $('bZone').textContent = 'Zone ' + b.zone + ' · ' + (b.duration_minutes / 60) + ' hrs from ' + time(b.start_at) + ' · held until ' + time(b.hold_until);
+  $('bMoney').innerHTML = [
+    ['Parking fee', b.parking_fee], ['Booking fee', b.booking_fee],
+  ].map(([k, v]) => `<span>${k}</span><span>${rupees(v)}</span>`).join('')
+    + `<span class="t">Driver paid</span><span class="t">${rupees(b.total_payable)}</span>`
+    + `<span class="muted">Mall gets</span><span class="muted">${rupees(b.site_payout)}</span>`
+    + `<span class="muted">ParkAhead earns</span><span class="muted">${rupees(b.platform_revenue)}</span>`
+    + (Number(b.overstay_fee) > 0 ? `<span>Overstay (${b.overstay_minutes} min)</span><span>${rupees(b.overstay_fee)}</span>` : '');
+}
+
+function render() {
+  if (!state) return;
+  $('zones').innerHTML = state.zones.map((z) => {
+    const used = z.capacity ? (z.held / z.capacity) * 100 : 0;
+    return `<div class="zone"><b>${z.zone_code}</b><div class="muted">${z.free} of ${z.capacity} free</div><div class="bar"><i style="width:${used}%"></i></div></div>`;
+  }).join('');
+  $('bookings').innerHTML = state.bookings.map((b) => `<tr>
+    <td>${b.vehicle_plate}</td><td>${b.zone}</td><td><span class="pill ${b.status}">${label(b.status)}</span></td>
+    <td>${rupees(b.total_payable)}</td><td>${rupees(b.site_payout)}</td>
+    <td>${Number(b.overstay_fee) > 0 ? rupees(b.overstay_fee) : ''}</td></tr>`).join('')
+    || '<tr><td colspan="6" class="muted">No bookings yet</td></tr>';
+  $('events').innerHTML = state.events.map((e) => `<tr>
+    <td>${time(e.created_at)}</td><td>${e.gate_code} ${e.direction}</td><td>${e.plate || ''}</td>
+    <td>${e.source}</td><td>${label(e.decision)}</td></tr>`).join('')
+    || '<tr><td colspan="5" class="muted">No gate events yet</td></tr>';
+  renderBooking();
+}
+
+async function refresh() {
+  const r = await api('/demo/state');
+  if (r.ok) { state = r.data; render(); }
+}
+
+async function loadQr() {
+  const r = await api('/functions/v1/booking-qr', { booking_id: current.id }, { 'x-demo-user': DEMO_USER });
+  current.qr = r.ok ? r.data.qr : null;
+  renderQr(current.qr);
+}
+
+$('book').onclick = async () => {
+  $('bookErr').textContent = '';
+  const r = await api('/demo/book', { plate: $('plate').value, minutes: Number($('minutes').value) });
+  if (!r.ok) { $('bookErr').textContent = label(r.data.error || 'Booking failed'); return; }
+  current = { id: r.data.booking_id, qr: null };
+  $('anprPlate').value = $('plate').value;
+  await loadQr();
+  await refresh();
+};
+
+const anpr = (direction) => async () => {
+  showBarrier(await api('/mock-mall/anpr', { plate: $('anprPlate').value, direction }));
+  refresh();
+};
+$('anprIn').onclick = anpr('entry');
+$('anprOut').onclick = anpr('exit');
+
+const scan = (key) => async () => {
+  showBarrier(await api('/functions/v1/gate-qr-scan', { qr: current.qr }, { 'x-gate-key': key }));
+  refresh();
+};
+$('qrIn').onclick = scan('demo-scanner-entry');
+$('qrOut').onclick = scan('demo-scanner-exit');
+
+document.querySelectorAll('[data-tt]').forEach((btn) => {
+  btn.onclick = async () => {
+    await api('/demo/time-travel', { booking_id: current.id, minutes: Number(btn.dataset.tt) });
+    refresh();
+  };
+});
+
+$('reset').onclick = async () => {
+  await api('/demo/reset', {});
+  current = null; renderQr(null);
+  $('barrier').className = 'barrier'; $('barrier').textContent = 'Waiting for a car';
+  refresh();
+};
+
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+project_id = "parkahead"
+
+# Gate scanners and site systems authenticate with their own keys and signatures,
+# not Supabase user tokens.
+[functions.gate-qr-scan]
+verify_jwt = false
+
+[functions.site-webhook]
+verify_jwt = false
+
+[functions.booking-qr]
+verify_jwt = true

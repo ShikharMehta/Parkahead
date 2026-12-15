@@ -1,0 +1,41 @@
+// Data access used by the handlers. Supabase Edge uses supabase-store.ts;
+// the local demo and tests use an embedded Postgres implementation.
+
+export interface BookingRef {
+  id: string;
+  site_id: string;
+  qr_nonce: string;
+  status: string;
+  planned_end_at: string;
+}
+
+export interface GateRef {
+  site_id: string;
+  code: string;
+  direction: 'entry' | 'exit';
+}
+
+export interface GateEventInput {
+  siteId: string;
+  gateCode: string;
+  direction: 'entry' | 'exit';
+  plate?: string | null;
+  bookingId?: string | null;
+  source: 'anpr' | 'qr' | 'mock';
+}
+
+export interface GateDecision {
+  decision: 'allow' | 'not_app_booking' | 'too_early' | 'pay_overstay';
+  open_barrier: boolean | null;
+  booking_id: string | null;
+  zone_id: string | null;
+  overstay_fee: number;
+}
+
+export interface Store {
+  getBooking(id: string): Promise<BookingRef | null>;
+  getBookingForUser(id: string, userId: string): Promise<BookingRef | null>;
+  getQrGateByKeyHash(hash: string): Promise<GateRef | null>;
+  getSiteIntegration(siteId: string): Promise<{ adapter: string; webhook_secret: string } | null>;
+  processGateEvent(e: GateEventInput): Promise<GateDecision>;
+}

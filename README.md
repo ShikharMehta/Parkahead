@@ -2,7 +2,20 @@
 
 Book a parking space at a mall, hospital or shopping complex up to 30 minutes ahead, pay by UPI, and drive in and out with no staff. ParkAhead plugs into each site's existing ANPR cameras and barriers; where a site has none, the driver scans a QR code at the gate.
 
-**Status: Phase 1 (backend) complete.** Database, pricing engine, booking rules and gate logic, tested against Postgres with demo data for DLF Mall of India.
+**Status: Phases 1–2 complete.** Backend (database, pricing, booking and gate rules), mock mall integration, signed QR codes, and a local gate simulator. 26 tests, run against Postgres with demo data for DLF Mall of India.
+
+## Try the demo
+
+Needs Node.js 22 or later.
+
+```
+npm install
+npm run demo
+```
+
+![Gate simulator](docs/simulator.png)
+
+Open http://localhost:8787. The simulator runs the real gate handlers on an embedded Postgres, so no Supabase account is needed. You can book and pay (test mode), drive in through the mall's ANPR lane or a QR scanner, move the clock to trigger a no-show or an overstay, and watch the app zones and gate log update live.
 
 ## How it works
 
@@ -51,12 +64,34 @@ Demo tariffs are sample values, not the mall's actual rates: ₹70 per 12 hrs on
 
 Gate decisions: `allow`, `not_app_booking` (walk-in, the site's own system decides), `too_early`, `pay_overstay`.
 
+## Gate integration (Edge Functions)
+
+| Function | Called by | Auth | Purpose |
+|---|---|---|---|
+| `booking-qr` | Driver app | Supabase user token | Signed QR code for a paid booking |
+| `gate-qr-scan` | QR scanner at a gate | `x-gate-key` device key (only its SHA-256 is stored) | Verifies the QR code, opens or keeps the barrier shut |
+| `site-webhook` | The mall's parking system (ANPR) | HMAC signature with the site's secret | Reports a plate at a gate; reply says whether to open |
+
+**QR codes** are `PA1.<payload>.<signature>` (HMAC-SHA256). They're issued once and stay valid until a day after the booked end, so they work in basements with no signal. Each code can open the entry once and the exit once.
+
+**Site webhook** headers: `x-parkahead-site` (site id), `x-parkahead-timestamp` (unix seconds; events older than 5 minutes are refused), `x-parkahead-signature` (hex HMAC-SHA256 of `<timestamp>.<raw body>`). Body for the mock adapter:
+
+```json
+{ "gate_code": "G1-ENTRY", "direction": "entry", "plate": "UP16AB1234" }
+```
+
+Reply: `{"decision":"allow","open_barrier":true,...}`. `open_barrier: null` means the car is a walk-in and the mall's own system decides.
+
+**Adapters:** each site's `site_integrations.adapter` is `mock` until the mall signs up. Add one adapter per parking-system vendor in `supabase/functions/_shared/adapters.ts`; nothing else changes.
+
 ## Project layout
 
 ```
-supabase/migrations/   schema, functions, row-level security, scheduler
-supabase/seed.sql      DLF Mall of India demo: 4 levels x 6 zones, 2,000 spaces
-tests/                 19 tests on an embedded Postgres (PGlite)
+supabase/migrations/        schema, functions, row-level security, scheduler, gates
+supabase/seed.sql           DLF Mall of India demo: 4 levels x 6 zones, 2,000 spaces, demo gates
+supabase/functions/         booking-qr, gate-qr-scan, site-webhook + shared handlers
+dev/                        local demo server, gate simulator, embedded Postgres store
+tests/                      26 tests on an embedded Postgres (PGlite)
 ```
 
 ## Run the tests
@@ -71,12 +106,13 @@ npm test
 1. Create a Supabase project and enable the `pg_cron` extension.
 2. Install the Supabase CLI, then `supabase link --project-ref <your-ref>`.
 3. `supabase db push` applies the migrations; run `supabase/seed.sql` in the SQL editor for demo data.
+4. `supabase secrets set QR_SIGNING_SECRET=<long random string>`
+5. `supabase functions deploy booking-qr gate-qr-scan site-webhook`
 
-Keys stay in Supabase and your local `.env`, never in the repo.
+Keys stay in Supabase and your local `.env`, never in the repo. The seed's scanner keys and webhook secret are **demo only**; replace them for any real site.
 
 ## Next phases
 
-2. Mock mall integration: mock site API, signed QR codes, gate simulator
 3. Driver app (Flutter, Android and iOS)
 4. Operator dashboard (Next.js)
 5. Razorpay payments with split settlement

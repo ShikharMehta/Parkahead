@@ -4,7 +4,8 @@
   "description": "ParkAhead: advance parking booking for malls and hospitals",
   "main": "index.js",
   "scripts": {
-    "test": "vitest run"
+    "test": "vitest run",
+    "demo": "node --experimental-strip-types --no-warnings dev/server.ts"
   },
   "keywords": [],
   "author": "",
@@ -12,5 +13,12 @@
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.3",
     "vitest": "^5.1.2"
+  },
+  "type": "module",
+  "dependencies": {
+    "qrcode-generator": "^1.4.4"
+  },
+  "engines": {
+    "node": ">=22.6"
   }
 }
