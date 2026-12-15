@@ -1,0 +1,16 @@
+{
+  "name": "parkahead",
+  "version": "1.0.0",
+  "description": "ParkAhead: advance parking booking for malls and hospitals",
+  "main": "index.js",
+  "scripts": {
+    "test": "vitest run"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.3",
+    "vitest": "^5.1.2"
+  }
+}
