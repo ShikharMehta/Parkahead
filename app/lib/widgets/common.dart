@@ -45,7 +45,12 @@ class LineItem extends StatelessWidget {
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Expanded(child: Text(label, style: style)),
         const SizedBox(width: 12),
-        Flexible(child: Text(value, style: style, textAlign: TextAlign.right)),
+        Flexible(
+          child: Align(
+            alignment: Alignment.centerRight,
+            child: Text(value, style: style, textAlign: TextAlign.right),
+          ),
+        ),
       ]),
     );
   }

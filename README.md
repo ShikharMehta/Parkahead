@@ -2,7 +2,7 @@
 
 Book a parking space at a mall, hospital or shopping complex up to 30 minutes ahead, pay by UPI, and drive in and out with no staff. ParkAhead plugs into each site's existing ANPR cameras and barriers; where a site has none, the driver scans a QR code at the gate.
 
-**Status: Phases 1–2 complete.** Backend (database, pricing, booking and gate rules), mock mall integration, signed QR codes, and a local gate simulator. 26 tests, run against Postgres with demo data for DLF Mall of India.
+**Status: Phases 1–3 complete.** Backend (database, pricing, booking and gate rules), mock mall integration, signed QR codes, a local gate simulator, and the Flutter driver app for Android and iOS. 32 backend tests and 3 app tests run on every push.
 
 ## Try the demo
 
@@ -64,6 +64,39 @@ Demo tariffs are sample values, not the mall's actual rates: ₹70 per 12 hrs on
 
 Gate decisions: `allow`, `not_app_booking` (walk-in, the site's own system decides), `too_early`, `pay_overstay`.
 
+## Driver app (Flutter)
+
+![Driver app screens](docs/app-screens.png)
+
+The app lives in `app/`. Screens: malls with live free spaces, booking with a live price, the ticket (zone, level, QR code, status that updates as you enter and leave), booking history and settings.
+
+**Get the Android app:** every push to `main` builds an APK. Open the repo's **Actions** tab, pick the latest **CI** run, and download **parkahead-android-apk** under Artifacts.
+
+**Demo mode** (default) talks to the demo server and needs no sign-in. Run `npm run demo` on your laptop, then in the app's Settings set the server to your laptop's Wi-Fi address, e.g. `http://192.168.1.20:8787` (phone and laptop on the same Wi-Fi). The Android emulator uses `http://10.0.2.2:8787` automatically.
+
+**Live mode** talks to Supabase with email sign-in:
+
+```
+flutter build apk --dart-define=PARKAHEAD_MODE=supabase \
+  --dart-define=SUPABASE_URL=https://<project>.supabase.co --dart-define=SUPABASE_ANON_KEY=<anon key>
+```
+
+Payment is simulated in demo mode; Razorpay arrives in Phase 5.
+
+**Building locally:** install Flutter, then in `app/` run `./tool/ensure_platforms.sh` once (creates the Android, iOS and web folders with ParkAhead's settings), then `flutter run`. iOS builds need a Mac with Xcode.
+
+## Driver app API (`app-api` Edge Function)
+
+| Route | Auth | Purpose |
+|---|---|---|
+| `GET /sites` | none | Malls with live free spaces in their app zones |
+| `GET /quote?site_id=&minutes=&start_in=` | none | Price breakdown |
+| `GET /bookings`, `GET /bookings/:id` | driver | My bookings |
+| `POST /bookings` `{site_id, plate, minutes, start_in}` | driver | Create a booking (10-minute payment window) |
+| `POST /bookings/:id/cancel` | driver | Cancel an unpaid booking |
+| `POST /bookings/:id/qr` | driver | Signed QR code for a paid booking |
+| `POST /bookings/:id/pay-test` | driver | Demo only; off unless `PARKAHEAD_TEST_PAYMENTS=true` |
+
 ## Gate integration (Edge Functions)
 
 | Function | Called by | Auth | Purpose |
@@ -90,8 +123,11 @@ Reply: `{"decision":"allow","open_barrier":true,...}`. `open_barrier: null` mean
 supabase/migrations/        schema, functions, row-level security, scheduler, gates
 supabase/seed.sql           DLF Mall of India demo: 4 levels x 6 zones, 2,000 spaces, demo gates
 supabase/functions/         booking-qr, gate-qr-scan, site-webhook + shared handlers
+supabase/functions/app-api  driver app REST API
 dev/                        local demo server, gate simulator, embedded Postgres store
-tests/                      26 tests on an embedded Postgres (PGlite)
+app/                        Flutter driver app (Android, iOS, web)
+tests/                      32 backend tests on an embedded Postgres (PGlite)
+.github/workflows/ci.yml    tests, app analysis, APK and web builds, app screenshots
 ```
 
 ## Run the tests
@@ -107,13 +143,12 @@ npm test
 2. Install the Supabase CLI, then `supabase link --project-ref <your-ref>`.
 3. `supabase db push` applies the migrations; run `supabase/seed.sql` in the SQL editor for demo data.
 4. `supabase secrets set QR_SIGNING_SECRET=<long random string>`
-5. `supabase functions deploy booking-qr gate-qr-scan site-webhook`
+5. `supabase functions deploy app-api booking-qr gate-qr-scan site-webhook`
 
 Keys stay in Supabase and your local `.env`, never in the repo. The seed's scanner keys and webhook secret are **demo only**; replace them for any real site.
 
 ## Next phases
 
-3. Driver app (Flutter, Android and iOS)
 4. Operator dashboard (Next.js)
 5. Razorpay payments with split settlement
 6. Notifications, hardening, deployment
