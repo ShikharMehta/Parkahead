@@ -42,7 +42,11 @@ class LineItem extends StatelessWidget {
     );
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(children: [Expanded(child: Text(label, style: style)), Text(value, style: style)]),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Expanded(child: Text(label, style: style)),
+        const SizedBox(width: 12),
+        Flexible(child: Text(value, style: style, textAlign: TextAlign.right)),
+      ]),
     );
   }
 }

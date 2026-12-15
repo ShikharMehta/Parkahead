@@ -129,9 +129,11 @@ class _SiteCard extends StatelessWidget {
             Row(children: [
               Icon(full ? Icons.block : Icons.check_circle, size: 18, color: full ? Colors.red : teal),
               const SizedBox(width: 6),
-              Text(full ? 'App spaces full' : '${site.appFree} spaces free to book',
-                  style: TextStyle(fontWeight: FontWeight.w600, color: full ? Colors.red : teal)),
-              const Spacer(),
+              Expanded(
+                child: Text(full ? 'App spaces full' : '${site.appFree} spaces free to book',
+                    style: TextStyle(fontWeight: FontWeight.w600, color: full ? Colors.red : teal)),
+              ),
+              const SizedBox(width: 8),
               Text('Held ${site.holdMinutes} min', style: const TextStyle(color: Colors.black54, fontSize: 12)),
             ]),
             const SizedBox(height: 12),
