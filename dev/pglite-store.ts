@@ -1,7 +1,8 @@
 // Store backed by the embedded Postgres, for tests and the local demo.
 
 import type { PGlite } from '@electric-sql/pglite';
-import type { BookingRef, GateDecision, GateEventInput, GateRef, Store } from '../supabase/functions/_shared/store.ts';
+import type { AuthUser, BookingRef, GateDecision, GateEventInput, GateRef, NewBooking, Row, Store } from '../supabase/functions/_shared/store.ts';
+import { asUser } from './db.ts';
 
 const BOOKING_COLS = `id, site_id, qr_nonce, status::text as status, to_char(planned_end_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as planned_end_at`;
 
@@ -40,5 +41,32 @@ export class PgliteStore implements Store {
       [e.siteId, e.gateCode, e.direction, e.plate ?? null, e.bookingId ?? null, e.source]);
     const d = r.rows[0].r;
     return { ...d, overstay_fee: Number(d.overstay_fee) };
+  }
+
+  async listSites(): Promise<Row[]> {
+    return (await this.db.query<Row>(`select * from public.list_sites()`)).rows;
+  }
+
+  async quote(siteId: string, minutes: number, startAt: Date): Promise<Row> {
+    const r = await this.db.query<{ q: Row }>(`select public.quote_price($1, $2, $3) as q`, [siteId, minutes, startAt.toISOString()]);
+    return r.rows[0].q;
+  }
+
+  async createBooking(user: AuthUser, b: NewBooking): Promise<string> {
+    const r = await asUser<{ id: string }>(this.db, user.id, `select id from public.create_booking($1, $2, $3, $4)`,
+      [b.siteId, b.plate, b.minutes, b.startAt.toISOString()]);
+    return r.rows[0].id;
+  }
+
+  async myBookings(user: AuthUser, id?: string): Promise<Row[]> {
+    return (await asUser<Row>(this.db, user.id, `select * from public.my_bookings($1)`, [id ?? null])).rows;
+  }
+
+  async cancelBooking(user: AuthUser, id: string): Promise<void> {
+    await asUser(this.db, user.id, `select public.cancel_booking($1)`, [id]);
+  }
+
+  async confirmPayment(id: string, paymentRef: string): Promise<void> {
+    await this.db.query(`select public.confirm_booking_payment($1, $2)`, [id, paymentRef]);
   }
 }

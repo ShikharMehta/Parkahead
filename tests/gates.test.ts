@@ -16,7 +16,10 @@ beforeEach(async () => {
     store: new PgliteStore(db),
     qrSecret: SECRET,
     now: () => new Date(),
-    getUserId: async (req) => req.headers.get('x-test-user'),
+    getUser: async (req) => {
+      const id = req.headers.get('x-test-user');
+      return id ? { id, token: 'test' } : null;
+    },
   };
 }, 60_000);
 

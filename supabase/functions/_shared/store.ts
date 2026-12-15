@@ -32,7 +32,30 @@ export interface GateDecision {
   overstay_fee: number;
 }
 
+export interface AuthUser {
+  id: string;
+  /** The user's access token, for calls that must run as the user. */
+  token: string;
+}
+
+export interface NewBooking {
+  siteId: string;
+  plate: string;
+  minutes: number;
+  startAt: Date;
+}
+
+// deno-lint-ignore no-explicit-any
+export type Row = Record<string, any>;
+
 export interface Store {
+  listSites(): Promise<Row[]>;
+  quote(siteId: string, minutes: number, startAt: Date): Promise<Row>;
+  createBooking(user: AuthUser, b: NewBooking): Promise<string>;
+  myBookings(user: AuthUser, id?: string): Promise<Row[]>;
+  cancelBooking(user: AuthUser, id: string): Promise<void>;
+  confirmPayment(id: string, paymentRef: string): Promise<void>;
+
   getBooking(id: string): Promise<BookingRef | null>;
   getBookingForUser(id: string, userId: string): Promise<BookingRef | null>;
   getQrGateByKeyHash(hash: string): Promise<GateRef | null>;

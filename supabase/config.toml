@@ -10,3 +10,8 @@ verify_jwt = false
 
 [functions.booking-qr]
 verify_jwt = true
+
+# Signed-out users can browse malls and prices with the anon key;
+# booking routes check the user token inside the function.
+[functions.app-api]
+verify_jwt = false

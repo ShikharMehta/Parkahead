@@ -1,51 +1,77 @@
-// Store backed by Supabase (service role). Used by the Edge Functions.
+// Store backed by Supabase. Used by the Edge Functions.
+// Gate and payment calls use the service role; driver calls run as the driver.
 
-import type { BookingRef, GateDecision, GateEventInput, GateRef, Store } from './store.ts';
+import type { AuthUser, BookingRef, GateDecision, GateEventInput, GateRef, NewBooking, Row, Store } from './store.ts';
 
 // deno-lint-ignore no-explicit-any
 type Client = any;
 
 const BOOKING_COLS = 'id, site_id, qr_nonce, status, planned_end_at';
 
+function check<T>({ data, error }: { data: T; error: { message: string } | null }): T {
+  if (error) throw new Error(error.message);
+  return data;
+}
+
 export class SupabaseStore implements Store {
   db: Client;
-  constructor(db: Client) {
+  asUser: (token: string) => Client;
+  constructor(db: Client, asUser: (token: string) => Client) {
     this.db = db;
+    this.asUser = asUser;
   }
 
   async getBooking(id: string): Promise<BookingRef | null> {
-    const { data, error } = await this.db.from('bookings').select(BOOKING_COLS).eq('id', id).maybeSingle();
-    if (error) throw error;
-    return data;
+    return check(await this.db.from('bookings').select(BOOKING_COLS).eq('id', id).maybeSingle());
   }
 
   async getBookingForUser(id: string, userId: string): Promise<BookingRef | null> {
-    const { data, error } = await this.db.from('bookings').select(BOOKING_COLS)
-      .eq('id', id).eq('user_id', userId).maybeSingle();
-    if (error) throw error;
-    return data;
+    return check(await this.db.from('bookings').select(BOOKING_COLS).eq('id', id).eq('user_id', userId).maybeSingle());
   }
 
   async getQrGateByKeyHash(hash: string): Promise<GateRef | null> {
-    const { data, error } = await this.db.from('gates').select('site_id, code, direction')
-      .eq('device_key_hash', hash).eq('kind', 'qr').eq('is_active', true).maybeSingle();
-    if (error) throw error;
-    return data;
+    return check(await this.db.from('gates').select('site_id, code, direction')
+      .eq('device_key_hash', hash).eq('kind', 'qr').eq('is_active', true).maybeSingle());
   }
 
   async getSiteIntegration(siteId: string) {
-    const { data, error } = await this.db.from('site_integrations').select('adapter, webhook_secret')
-      .eq('site_id', siteId).eq('is_active', true).maybeSingle();
-    if (error) throw error;
-    return data;
+    return check(await this.db.from('site_integrations').select('adapter, webhook_secret')
+      .eq('site_id', siteId).eq('is_active', true).maybeSingle());
   }
 
   async processGateEvent(e: GateEventInput): Promise<GateDecision> {
-    const { data, error } = await this.db.rpc('process_gate_event', {
+    return check(await this.db.rpc('process_gate_event', {
       p_site_id: e.siteId, p_gate_code: e.gateCode, p_direction: e.direction,
       p_plate: e.plate ?? null, p_booking_id: e.bookingId ?? null, p_source: e.source,
-    });
-    if (error) throw new Error(error.message);
-    return data;
+    }));
+  }
+
+  async listSites(): Promise<Row[]> {
+    return check(await this.db.rpc('list_sites'));
+  }
+
+  async quote(siteId: string, minutes: number, startAt: Date): Promise<Row> {
+    return check(await this.db.rpc('quote_price', {
+      p_site_id: siteId, p_duration_minutes: minutes, p_start_at: startAt.toISOString(),
+    }));
+  }
+
+  async createBooking(user: AuthUser, b: NewBooking): Promise<string> {
+    const row = check(await this.asUser(user.token).rpc('create_booking', {
+      p_site_id: b.siteId, p_vehicle_plate: b.plate, p_duration_minutes: b.minutes, p_start_at: b.startAt.toISOString(),
+    }));
+    return (Array.isArray(row) ? row[0] : row).id;
+  }
+
+  async myBookings(user: AuthUser, id?: string): Promise<Row[]> {
+    return check(await this.asUser(user.token).rpc('my_bookings', { p_booking_id: id ?? null }));
+  }
+
+  async cancelBooking(user: AuthUser, id: string): Promise<void> {
+    check(await this.asUser(user.token).rpc('cancel_booking', { p_booking_id: id }));
+  }
+
+  async confirmPayment(id: string, paymentRef: string): Promise<void> {
+    check(await this.db.rpc('confirm_booking_payment', { p_booking_id: id, p_provider_payment_id: paymentRef }));
   }
 }

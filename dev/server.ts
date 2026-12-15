@@ -3,11 +3,13 @@
 // Run: npm run demo  ->  http://localhost:8787
 
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync, statSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { join, normalize, extname } from 'node:path';
 import type { PGlite } from '@electric-sql/pglite';
 import { freshDb, asUser, SITE, USER_A } from './db.ts';
 import { PgliteStore } from './pglite-store.ts';
-import { handleBookingQr, handleQrScan, handleSiteWebhook, json, type Ctx } from '../supabase/functions/_shared/handlers.ts';
+import { handleAppApi, handleBookingQr, handleQrScan, handleSiteWebhook, json, type Ctx } from '../supabase/functions/_shared/handlers.ts';
 import { signWebhook } from '../supabase/functions/_shared/webhook.ts';
 
 const PORT = Number(process.env.PORT ?? 8787);
@@ -24,8 +26,12 @@ async function boot() {
     store: new PgliteStore(db),
     qrSecret: QR_SECRET,
     now: () => new Date(),
-    // Demo sign-in: the simulator acts as one driver.
-    getUserId: async (req) => req.headers.get('x-demo-user'),
+    // Demo sign-in: the simulator and the app in demo mode act as one driver.
+    getUser: async (req) => {
+      const id = req.headers.get('x-demo-user');
+      return id && /^[0-9a-f-]{36}$/i.test(id) ? { id, token: 'demo' } : null;
+    },
+    testPayments: true,
   };
 }
 
@@ -36,6 +42,22 @@ const serial = <T>(fn: () => Promise<T>): Promise<T> => {
   queue = run.catch(() => undefined);
   return run;
 };
+
+// Serves the Flutter web build (app/build/web, built with --base-href /app/) if present.
+const MIME: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json',
+  '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.ttf': 'font/ttf',
+  '.otf': 'font/otf', '.ico': 'image/x-icon', '.frag': 'application/octet-stream', '.bin': 'application/octet-stream',
+};
+const webRoot = fileURLToPath(new URL('../app/build/web/', import.meta.url));
+function serveApp(pathname: string): Response {
+  let rel = decodeURIComponent(pathname.slice('/app/'.length)) || 'index.html';
+  let file = normalize(join(webRoot, rel));
+  if (!file.startsWith(webRoot)) return json(404, { error: 'not_found' });
+  if (!existsSync(file) || statSync(file).isDirectory()) file = join(webRoot, 'index.html');
+  if (!existsSync(file)) return json(404, { error: 'app_not_built', hint: 'cd app && flutter build web --base-href /app/' });
+  return new Response(readFileSync(file), { headers: { 'content-type': MIME[extname(file)] ?? 'application/octet-stream' } });
+}
 
 const rows = async (sql: string, params: unknown[] = []) => (await db.query(sql, params)).rows;
 
@@ -121,7 +143,10 @@ async function route(req: Request): Promise<Response> {
     case 'POST /demo/book': return demoBook(await body());
     case 'POST /demo/time-travel': return demoTimeTravel(await body());
     case 'POST /demo/reset': await boot(); return json(200, { ok: true });
-    default: return json(404, { error: 'not_found' });
+    default:
+      if (pathname.startsWith('/functions/v1/app-api')) return handleAppApi(req, ctx);
+      if (pathname.startsWith('/app/')) return serveApp(pathname);
+      return json(404, { error: 'not_found' });
   }
 }
 

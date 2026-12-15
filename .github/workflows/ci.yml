@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  backend:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+
+  app:
+    name: Driver app (analyze, test, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter --version
+      - run: ./tool/ensure_platforms.sh
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos
+      - run: flutter test
+      - run: flutter build web --release --base-href /app/
+      - run: flutter build apk --release
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: parkahead-android-apk
+          path: app/build/app/outputs/flutter-apk/app-release.apk
+      - name: Upload web build
+        uses: actions/upload-artifact@v4
+        with:
+          name: parkahead-web
+          path: app/build/web
+      - name: Upload platform folders
+        uses: actions/upload-artifact@v4
+        with:
+          name: platform-folders
+          path: |
+            app/android
+            app/ios
+            app/web
+            app/pubspec.lock
+            !app/android/.gradle
+            !app/android/local.properties
+            !app/ios/Flutter/Generated.xcconfig
+            !app/ios/Flutter/flutter_export_environment.sh
