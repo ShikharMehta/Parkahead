@@ -24,6 +24,8 @@ class ApiException implements Exception {
     'NOTHING_DUE': 'Nothing left to pay.',
     'ALREADY_PAID': 'This is already paid.',
     'RAZORPAY_ERROR': 'The payment service is busy. Please try again.',
+    'LIVE_BOOKING': 'Finish or wait out your current booking before deleting your account.',
+    'AMOUNT_DUE': 'Pay the overstay charge before deleting your account.',
     'unauthorized': 'Please sign in again.',
     'network': "Can't reach ParkAhead. Check your internet, or the server address in Settings.",
   };
@@ -103,6 +105,9 @@ class ParkAheadApi {
 
   Future<Booking> cancel(String id) async =>
       Booking.fromJson(await _send('POST', '/bookings/$id/cancel') as Map<String, dynamic>);
+
+  /// Erases the driver's personal data and sign-in on the server.
+  Future<void> deleteAccount() async => _send('DELETE', '/account');
 
   Future<String> qr(String id) async =>
       (await _send('POST', '/bookings/$id/qr') as Map<String, dynamic>)['qr'] as String;

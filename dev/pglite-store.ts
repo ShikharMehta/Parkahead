@@ -94,4 +94,10 @@ export class PgliteStore implements Store {
     const r = await this.db.query<{ r: unknown }>(sql, params);
     return r.rows[0]?.r ?? null;
   }
+
+  async deleteAccount(user: AuthUser): Promise<Row> {
+    const r = await asUser<{ r: Row }>(this.db, user.id, `select public.delete_my_data() as r`);
+    await this.db.query(`delete from auth.users where id = $1`, [user.id]);
+    return r.rows[0].r;
+  }
 }

@@ -47,6 +47,12 @@ class Reminders {
   }
 
   /// Replaces all scheduled reminders with ones for these bookings.
+  Future<void> clear() async {
+    try {
+      await _plugin.cancelAll();
+    } catch (_) {}
+  }
+
   Future<void> sync(List<Booking> bookings) async {
     if (!supported) return;
     try {

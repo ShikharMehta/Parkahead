@@ -8,17 +8,22 @@ class AppConfig {
     required this.mode,
     this.supabaseUrl = '',
     this.supabaseAnonKey = '',
+    this.legalBaseUrl = '',
   });
 
   factory AppConfig.fromEnvironment() => const AppConfig(
         mode: String.fromEnvironment('PARKAHEAD_MODE', defaultValue: 'demo'),
         supabaseUrl: String.fromEnvironment('SUPABASE_URL'),
         supabaseAnonKey: String.fromEnvironment('SUPABASE_ANON_KEY'),
+        legalBaseUrl: String.fromEnvironment('PARKAHEAD_WEB_URL'),
       );
 
   final String mode;
   final String supabaseUrl;
   final String supabaseAnonKey;
+
+  /// The ParkAhead website (operator dashboard), which hosts /privacy and /terms.
+  final String legalBaseUrl;
 
   bool get isDemo => mode != 'supabase';
 

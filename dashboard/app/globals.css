@@ -173,3 +173,11 @@ fieldset > button.link { align-self: flex-start; }
 button.big { padding: 14px; font-size: 16px; border-radius: 12px; }
 .center { text-align: center; }
 .tick { width: 56px; height: 56px; border-radius: 50%; background: var(--teal-100); color: var(--teal); display: grid; place-items: center; font-size: 28px; font-weight: 800; margin: 4px auto 0; }
+
+/* Legal pages */
+.legal { max-width: 720px; margin: 0 auto; padding: 40px 20px 64px; line-height: 1.65; }
+.legal h1 { font-size: 28px; margin: 20px 0 4px; }
+.legal h2 { font-size: 17px; margin: 28px 0 8px; }
+.legal ul { padding-left: 20px; }
+.legal li { margin: 4px 0; }
+.legal .brand { justify-content: flex-start; }

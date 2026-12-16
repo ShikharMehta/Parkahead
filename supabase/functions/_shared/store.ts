@@ -56,7 +56,7 @@ export type OpsFunction = typeof OPS_FUNCTIONS[number];
 
 export const SERVICE_FUNCTIONS = [
   'pay_prepare', 'pay_attach_order', 'pay_checkout_info', 'pay_mark_paid', 'pay_mark_failed',
-  'refunds_pending', 'refund_mark', 'refund_processed', 'expire_bookings',
+  'refunds_pending', 'refund_mark', 'refund_processed', 'expire_bookings', 'purge_old_records',
 ] as const;
 export type ServiceFunction = typeof SERVICE_FUNCTIONS[number];
 
@@ -69,6 +69,8 @@ export interface Store {
   confirmPayment(id: string, paymentRef: string): Promise<void>;
   /** Calls one of the operator dashboard's ops_* database functions as the user. */
   ops(user: AuthUser, fn: OpsFunction, args: Record<string, unknown>): Promise<unknown>;
+  /** Erases the signed-in driver's personal data (as the driver), then deletes their sign-in. */
+  deleteAccount(user: AuthUser): Promise<Row>;
   /** Calls a payment/maintenance database function with the service role. */
   service(fn: ServiceFunction, args: Record<string, unknown>): Promise<unknown>;
 

@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 
+import 'package:url_launcher/url_launcher.dart';
+
 import '../app_state.dart';
+import '../widgets/common.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -77,7 +80,59 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   child: const Text('Sign out'),
                 ),
         ),
+        if (s.config.legalBaseUrl.isNotEmpty) ...[
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.privacy_tip_outlined),
+            title: const Text('Privacy policy'),
+            onTap: () => _open('/privacy'),
+          ),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.description_outlined),
+            title: const Text('Terms of use'),
+            onTap: () => _open('/terms'),
+          ),
+        ],
+        if (!s.config.isDemo) ...[
+          const SizedBox(height: 24),
+          OutlinedButton.icon(
+            key: const Key('delete_account'),
+            style: OutlinedButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.error),
+            onPressed: _confirmDelete,
+            icon: const Icon(Icons.delete_outline),
+            label: const Text('Delete my account'),
+          ),
+        ],
       ]),
     );
+  }
+
+  Future<void> _open(String path) async {
+    final base = AppScope.read(context).config.legalBaseUrl.replaceAll(RegExp(r'/+$'), '');
+    await launchUrl(Uri.parse('$base$path'), mode: LaunchMode.externalApplication);
+  }
+
+  Future<void> _confirmDelete() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Delete your account?'),
+        content: const Text(
+            'Your sign-in, vehicle number and booking history will be removed. Payment records are kept without your details, as the law requires. This cannot be undone.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Keep account')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final s = AppScope.read(context);
+    try {
+      await s.deleteAccount();
+      if (mounted) Navigator.of(context).popUntil((r) => r.isFirst);
+    } catch (e) {
+      if (mounted) showError(context, e);
+    }
   }
 }

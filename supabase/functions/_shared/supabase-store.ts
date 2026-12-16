@@ -82,4 +82,11 @@ export class SupabaseStore implements Store {
   async service(fn: ServiceFunction, args: Record<string, unknown>): Promise<unknown> {
     return check(await this.db.rpc(fn, args));
   }
+
+  async deleteAccount(user: AuthUser): Promise<Row> {
+    const summary = check(await this.asUser(user.token).rpc('delete_my_data')) as Row;
+    const { error } = await this.db.auth.admin.deleteUser(user.id);
+    if (error) throw new Error(error.message);
+    return summary;
+  }
 }

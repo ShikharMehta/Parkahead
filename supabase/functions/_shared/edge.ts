@@ -46,7 +46,7 @@ export function edgeCtx(): Ctx {
 const CORS = {
   'access-control-allow-origin': '*',
   'access-control-allow-headers': 'authorization, apikey, content-type, x-client-info',
-  'access-control-allow-methods': 'GET, POST, PUT, PATCH, OPTIONS',
+  'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
 };
 
 /** Lets the web dashboard and web app call the API from another origin (auth is by bearer token, not cookies). */

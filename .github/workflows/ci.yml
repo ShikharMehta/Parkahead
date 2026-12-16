@@ -112,9 +112,10 @@ jobs:
         if: env.PROD_SUPABASE_URL != ''
         env:
           PROD_SUPABASE_ANON_KEY: ${{ secrets.PROD_SUPABASE_ANON_KEY }}
+          PROD_WEB_URL: ${{ vars.PROD_WEB_URL }}
         run: |
           python3 tool/configure_platforms.py --no-cleartext
-          defs="--dart-define=PARKAHEAD_MODE=supabase --dart-define=SUPABASE_URL=$PROD_SUPABASE_URL --dart-define=SUPABASE_ANON_KEY=$PROD_SUPABASE_ANON_KEY"
+          defs="--dart-define=PARKAHEAD_MODE=supabase --dart-define=SUPABASE_URL=$PROD_SUPABASE_URL --dart-define=SUPABASE_ANON_KEY=$PROD_SUPABASE_ANON_KEY --dart-define=PARKAHEAD_WEB_URL=$PROD_WEB_URL"
           flutter build appbundle --release --build-number=${{ github.run_number }} $defs
           flutter build apk --release --build-number=${{ github.run_number }} $defs
           mkdir -p live && cp build/app/outputs/bundle/release/app-release.aab live/parkahead.aab

@@ -165,6 +165,7 @@ function intParam(v: unknown, min: number, max: number): number | null {
  *   POST /bookings/:id/cancel
  *   POST /bookings/:id/qr
  *   POST /bookings/:id/pay-test              demo only
+ *   DELETE /account                          erase my data and sign-in
  */
 export async function handleAppApi(req: Request, ctx: Ctx): Promise<Response> {
   const url = new URL(req.url);
@@ -188,6 +189,12 @@ export async function handleAppApi(req: Request, ctx: Ctx): Promise<Response> {
 
     if (method === 'GET' && path === '/checkout/info') return checkoutInfo(url.searchParams.get('t') ?? '', ctx);
     if (method === 'POST' && path === '/checkout/verify') return checkoutVerify(req, ctx);
+
+    if (method === 'DELETE' && path === '/account') {
+      const user = await ctx.getUser(req);
+      if (!user) return fail(401, 'unauthorized');
+      return json(200, { deleted: true, ...(await ctx.store.deleteAccount(user)) });
+    }
 
     if (parts[0] !== 'bookings') return fail(404, 'not_found');
     const user = await ctx.getUser(req);
@@ -464,6 +471,7 @@ export async function handleRazorpayWebhook(req: Request, ctx: Ctx): Promise<Res
 /** Expires bookings and sends queued refunds to Razorpay. Run every few minutes. */
 export async function runPaymentsWorker(ctx: Ctx) {
   const expired = await ctx.store.service('expire_bookings', {});
+  const purged = await ctx.store.service('purge_old_records', {});
   let requested = 0;
   let failed = 0;
   if (ctx.payments) {
@@ -480,7 +488,7 @@ export async function runPaymentsWorker(ctx: Ctx) {
       }
     }
   }
-  return { expired, refunds: { requested, failed } };
+  return { expired, purged, refunds: { requested, failed } };
 }
 
 export async function handlePaymentsWorker(req: Request, ctx: Ctx): Promise<Response> {

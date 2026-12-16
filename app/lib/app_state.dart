@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'api/api.dart';
 import 'auth.dart';
 import 'config.dart';
+import 'reminders.dart';
 
 /// App-wide state: configuration, signed-in driver, saved vehicle and server.
 class AppState extends ChangeNotifier {
@@ -44,6 +45,14 @@ class AppState extends ChangeNotifier {
 
   /// Call after the bookings change so screens can refresh.
   void bookingsChanged() => notifyListeners();
+
+  /// Deletes the account on the server, then forgets everything on this phone.
+  Future<void> deleteAccount() async {
+    await api.deleteAccount();
+    await Reminders.instance.clear();
+    await prefs.remove('plate');
+    await signOut();
+  }
 
   Future<void> signOut() async {
     await auth.signOut();

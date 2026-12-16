@@ -2,7 +2,9 @@
 
 Book a parking space at a mall, hospital or shopping complex up to 30 minutes ahead, pay by UPI, and drive in and out with no staff. ParkAhead plugs into each site's existing ANPR cameras and barriers; where a site has none, the driver scans a QR code at the gate.
 
-**Status: Phases 1–5 complete.** Backend (database, pricing, booking and gate rules), mock mall integration, signed QR codes, a local gate simulator, the Flutter driver app for Android and iOS, and the operator dashboard for malls, and Razorpay payments with the mall's share settled to it automatically. 56 backend tests and 3 app tests run on every push, plus live Razorpay test-mode checks when keys are set.
+**Status: Phases 1–6 complete.** Backend (database, pricing, booking and gate rules), mock mall integration, signed QR codes, a local gate simulator, the Flutter driver app for Android and iOS, the operator dashboard for malls, Razorpay payments with the mall's share settled to it automatically, and production deployment: a one-click Supabase deploy, site onboarding, booking reminders, account deletion, privacy policy and terms, and signed Play Store builds. 66 backend tests and the app tests run on every push.
+
+**Going live:** follow [GO-LIVE.md](GO-LIVE.md), step by step.
 
 ## Try the demo
 
@@ -132,6 +134,7 @@ A zone with live bookings can't be shrunk below them, closed or taken out of the
 | `POST /bookings/:id/cancel` | driver | Cancel an unpaid booking |
 | `POST /bookings/:id/qr` | driver | Signed QR code for a paid booking |
 | `POST /bookings/:id/pay-test` | driver | Demo only; off unless `PARKAHEAD_TEST_PAYMENTS=true` |
+| `DELETE /account` | driver | Erase my data and sign-in (refused while a booking is live or overstay is unpaid; money records are kept, anonymised) |
 
 ## Payments (Razorpay)
 
@@ -195,8 +198,10 @@ supabase/functions/operator-api  operator dashboard REST API
 dev/                        local demo server, gate simulator, embedded Postgres store
 app/                        Flutter driver app (Android, iOS, web)
 dashboard/                  Next.js operator dashboard (static export)
-tests/                      56 backend tests on an embedded Postgres (PGlite) + live Razorpay test-mode checks
-.github/workflows/ci.yml    tests, dashboard build, app analysis, APK and web builds, app screenshots
+tests/                      66 backend tests on an embedded Postgres (PGlite) + live Razorpay test-mode checks
+.github/workflows/ci.yml    tests, Deno type-check, dashboard build, app analysis, APK/AAB and web builds, screenshots
+.github/workflows/deploy.yml  one-click production deploy to Supabase (run from the Actions tab)
+GO-LIVE.md                  every account, secret and onboarding step for a real site
 ```
 
 ## Run the tests
@@ -206,16 +211,14 @@ npm install
 npm test
 ```
 
-## Deploy to Supabase
+## Phase 6: production
 
-1. Create a Supabase project and enable the `pg_cron` extension.
-2. Install the Supabase CLI, then `supabase link --project-ref <your-ref>`.
-3. `supabase db push` applies the migrations; run `supabase/seed.sql` in the SQL editor for demo data.
-4. `supabase secrets set QR_SIGNING_SECRET=<long random string>`
-5. `supabase functions deploy app-api operator-api booking-qr gate-qr-scan site-webhook razorpay-webhook payments-worker`
+- **Deploy:** Actions → *Deploy to Supabase* → Run. Applies migrations, sets function secrets, deploys the seven functions, and schedules the payments worker (expiry, refunds and 90-day clean-up of walk-in gate reads) every minute.
+- **Onboarding:** `admin_create_site`, `admin_add_member` (invite by email, linked on first sign-in), `admin_create_qr_gate`, `admin_rotate_webhook_secret`. Only a ParkAhead admin can run them (`admin_make_platform_admin`).
+- **Driver app:** reminders 15 minutes before the hold ends and before the booked time ends; app icon; Settings links to privacy and terms and has *Delete my account*.
+- **Website:** `/privacy` and `/terms` on the dashboard site (needed by Google Play and Razorpay). Set `NEXT_PUBLIC_LEGAL_ENTITY` and `NEXT_PUBLIC_SUPPORT_EMAIL`.
+- **Store builds:** with `PROD_SUPABASE_URL` and the `ANDROID_*` secrets set, CI produces a signed `parkahead.aab` and live APK (artifact `parkahead-android-live`).
 
-Keys stay in Supabase and your local `.env`, never in the repo. The seed's scanner keys and webhook secret are **demo only**; replace them for any real site.
+Full steps: [GO-LIVE.md](GO-LIVE.md).
 
-## Next phases
-
-6. Notifications, hardening, deployment
+Keys stay in Supabase, GitHub secrets and your local `.env`, never in the repo. The seed's scanner keys and webhook secret are **demo only**; never run `seed.sql` in production.
