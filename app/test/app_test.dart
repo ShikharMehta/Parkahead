@@ -41,12 +41,14 @@ Map<String, dynamic> bookingJson(String status) => {
 /// A fake ParkAhead server: one mall, and bookings that go pending -> reserved.
 class FakeServer {
   final requests = <String>[];
+  final headers = <Map<String, String>>[];
+  Map<String, dynamic>? lastBooking;
   String? status;
 
   http.Response handle(http.Request req) {
     final path = req.url.path.replaceFirst('/functions/v1/app-api', '');
     requests.add('${req.method} $path');
-    expect(req.headers['x-demo-user'], DemoAuth.demoUserId);
+    headers.add(req.headers);
     Object body;
     switch ('${req.method} $path') {
       case 'GET /sites':
@@ -68,8 +70,7 @@ class FakeServer {
       case 'GET /bookings':
         body = status == null ? [] : [bookingJson(status!)];
       case 'POST /bookings':
-        final sent = jsonDecode(req.body) as Map<String, dynamic>;
-        expect(sent['plate'], 'UP16AB1234');
+        lastBooking = jsonDecode(req.body) as Map<String, dynamic>;
         status = 'pending_payment';
         body = bookingJson(status!);
       case 'POST /bookings/$bookingId/pay':
@@ -163,10 +164,12 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
     }
     final errors = find.byType(ErrorText).evaluate().map((e) => (e.widget as ErrorText).message).whereType<String>();
-    expect(errors, isEmpty, reason: 'error shown on the booking screen');
+    expect(errors, isEmpty, reason: 'error shown on the booking screen; requests: ${server.requests}; sent: ${server.lastBooking}');
 
     expect(server.requests,
         containsAllInOrder(['POST /bookings', 'POST /bookings/$bookingId/pay', 'POST /bookings/$bookingId/pay-test']));
+    expect(server.lastBooking?['plate'], 'UP16AB1234');
+    expect(server.headers.every((h) => h['x-demo-user'] == DemoAuth.demoUserId), isTrue);
     expect(find.text('Booked and paid. Your space is held.'), findsOneWidget);
     expect(find.text('P1-A'), findsOneWidget);
     expect(find.byKey(const Key('ticket-qr')), findsOneWidget);
