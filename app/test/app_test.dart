@@ -145,8 +145,8 @@ void main() {
 
     await tester.ensureVisible(find.text('Book a space'));
     await tester.tap(find.text('Book a space'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
+    // Let the page transition and the price quote finish before tapping anything on the new screen.
+    await tester.pumpAndSettle();
     expect(find.text('Pay ₹80'), findsOneWidget);
 
     await tester.enterText(find.byKey(const Key('plate')), 'up16ab1234');
@@ -169,8 +169,8 @@ void main() {
     final server = await pumpApp(tester);
     await tester.ensureVisible(find.text('Book a space'));
     await tester.tap(find.text('Book a space'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
+    // Let the page transition and the price quote finish before tapping anything on the new screen.
+    await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('plate')), 'AB1');
     await tapButton(tester, find.byKey(const Key('pay')));
     await tester.pump();

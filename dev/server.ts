@@ -26,7 +26,9 @@ if (existsSync(envFile)) {
 }
 
 const PORT = Number(process.env.PORT ?? 8787);
-const RAZORPAY = process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET
+// The demo never takes real money: only Razorpay test keys (rzp_test_...) are used here.
+const liveKeyGiven = !!process.env.RAZORPAY_KEY_ID && !process.env.RAZORPAY_KEY_ID.startsWith('rzp_test_');
+const RAZORPAY = process.env.RAZORPAY_KEY_ID?.startsWith('rzp_test_') && process.env.RAZORPAY_KEY_SECRET
   ? new RazorpayGateway({
       keyId: process.env.RAZORPAY_KEY_ID, keySecret: process.env.RAZORPAY_KEY_SECRET,
       webhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET ?? null,
@@ -208,6 +210,7 @@ createServer(onRequest).listen(PORT, () => {
   console.log(`  Gate simulator:      http://localhost:${PORT}/`);
   console.log(`  Driver app (web):    http://localhost:${PORT}/app/`);
   console.log(`  Operator dashboard:  http://localhost:${PORT}/ops/`);
+  if (liveKeyGiven) console.log('Payments: .env has a LIVE Razorpay key, which the demo will not use. Put test keys (rzp_test_...) there.');
   console.log(RAZORPAY ? `Payments: Razorpay test mode (key ${RAZORPAY.keyId})` : 'Payments: simulated (add Razorpay test keys to .env for real checkout)');
   console.log(`Demo mall: DLF Mall of India (4 app zones, 2,000 spaces). Ctrl+C to stop.`);
 });

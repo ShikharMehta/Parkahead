@@ -6,8 +6,10 @@ import { RazorpayGateway } from '../supabase/functions/_shared/payments.ts';
 const keyId = process.env.RAZORPAY_KEY_ID ?? '';
 const keySecret = process.env.RAZORPAY_KEY_SECRET ?? '';
 
-describe.skipIf(!keyId || !keySecret)('Razorpay test mode (live)', () => {
-  it('uses test keys only', () => {
+const isTestKey = keyId.trim().startsWith('rzp_test_');
+
+describe.skipIf(!keyId || !keySecret)('Razorpay keys in CI', () => {
+  it('are test keys', () => {
     // Safe to report: the key id's prefix says the mode and contains nothing secret.
     const trimmed = keyId.trim();
     const problems = [
@@ -17,6 +19,10 @@ describe.skipIf(!keyId || !keySecret)('Razorpay test mode (live)', () => {
     ].filter(Boolean);
     expect(problems).toEqual([]);
   });
+});
+
+// Never calls Razorpay with a live key: these run only with test keys.
+describe.skipIf(!keyId || !keySecret || !isTestKey)('Razorpay test mode (live)', () => {
 
   it('creates an order and reads it back', async () => {
     const gw = new RazorpayGateway({ keyId, keySecret });
