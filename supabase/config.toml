@@ -18,3 +18,10 @@ verify_jwt = false
 
 [functions.operator-api]
 verify_jwt = true
+
+# Razorpay signs its webhooks; the worker checks its own key.
+[functions.razorpay-webhook]
+verify_jwt = false
+
+[functions.payments-worker]
+verify_jwt = false

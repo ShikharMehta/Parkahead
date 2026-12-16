@@ -1,11 +1,21 @@
 // Store backed by the embedded Postgres, for tests and the local demo.
 
 import type { PGlite } from '@electric-sql/pglite';
-import type { AuthUser, BookingRef, GateDecision, GateEventInput, GateRef, NewBooking, OpsFunction, Row, Store } from '../supabase/functions/_shared/store.ts';
-import { OPS_FUNCTIONS } from '../supabase/functions/_shared/store.ts';
+import type { AuthUser, BookingRef, GateDecision, GateEventInput, GateRef, NewBooking, OpsFunction, Row, ServiceFunction, Store } from '../supabase/functions/_shared/store.ts';
+import { OPS_FUNCTIONS, SERVICE_FUNCTIONS } from '../supabase/functions/_shared/store.ts';
 import { asUser } from './db.ts';
 
 const BOOKING_COLS = `id, site_id, qr_nonce, status::text as status, to_char(planned_end_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as planned_end_at`;
+
+function callSql(fn: string, args: Record<string, unknown>) {
+  const keys = Object.keys(args).filter((k) => /^p_[a-z_]+$/.test(k));
+  const params = keys.map((k) => {
+    const v = args[k];
+    return v !== null && typeof v === 'object' ? JSON.stringify(v) : v ?? null;
+  });
+  const named = keys.map((k, i) => `${k} => $${i + 1}`).join(', ');
+  return { sql: `select public.${fn}(${named}) as r`, params };
+}
 
 export class PgliteStore implements Store {
   db: PGlite;
@@ -73,13 +83,15 @@ export class PgliteStore implements Store {
 
   async ops(user: AuthUser, fn: OpsFunction, args: Record<string, unknown>): Promise<unknown> {
     if (!OPS_FUNCTIONS.includes(fn)) throw new Error('UNKNOWN_FUNCTION');
-    const keys = Object.keys(args).filter((k) => /^p_[a-z_]+$/.test(k));
-    const params = keys.map((k) => {
-      const v = args[k];
-      return v !== null && typeof v === 'object' ? JSON.stringify(v) : v ?? null;
-    });
-    const named = keys.map((k, i) => `${k} => $${i + 1}`).join(', ');
-    const r = await asUser<{ r: unknown }>(this.db, user.id, `select public.${fn}(${named}) as r`, params);
+    const { sql, params } = callSql(fn, args);
+    const r = await asUser<{ r: unknown }>(this.db, user.id, sql, params);
     return r.rows[0].r;
+  }
+
+  async service(fn: ServiceFunction, args: Record<string, unknown>): Promise<unknown> {
+    if (!SERVICE_FUNCTIONS.includes(fn)) throw new Error('UNKNOWN_FUNCTION');
+    const { sql, params } = callSql(fn, args);
+    const r = await this.db.query<{ r: unknown }>(sql, params);
+    return r.rows[0]?.r ?? null;
   }
 }

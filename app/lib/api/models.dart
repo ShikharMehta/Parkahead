@@ -74,6 +74,7 @@ class Booking {
     required this.totalPayable,
     required this.overstayMinutes,
     required this.overstayFee,
+    this.overstayDue = 0,
     this.enteredAt,
     this.exitedAt,
   });
@@ -99,6 +100,7 @@ class Booking {
         totalPayable: _num(j['total_payable']),
         overstayMinutes: _int(j['overstay_minutes']),
         overstayFee: _num(j['overstay_fee']),
+        overstayDue: _num(j['overstay_due']),
       );
 
   final String id;
@@ -121,7 +123,19 @@ class Booking {
   final double totalPayable;
   final int overstayMinutes;
   final double overstayFee;
+  final double overstayDue;
 
   bool get isLive => status == 'pending_payment' || status == 'reserved' || status == 'active';
   bool get hasQr => status == 'reserved' || status == 'active';
+}
+
+/// How a payment continues: 'test' (demo, confirm directly) or 'razorpay' (open [checkoutUrl]).
+class PaymentStart {
+  PaymentStart({required this.mode, this.checkoutUrl});
+
+  factory PaymentStart.fromJson(Map<String, dynamic> j) =>
+      PaymentStart(mode: j['mode'] as String? ?? 'test', checkoutUrl: j['checkout_url'] as String?);
+
+  final String mode;
+  final String? checkoutUrl;
 }

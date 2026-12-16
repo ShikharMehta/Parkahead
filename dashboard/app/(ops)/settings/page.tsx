@@ -5,7 +5,7 @@ import { useSite } from '@/components/Shell';
 import type { Settings } from '@/lib/api';
 import { rupees } from '@/lib/format';
 
-type Field = { key: string; label: string; unit?: string; help?: string; kind?: 'number' | 'money' | 'select'; options?: [string, string][]; optional?: boolean };
+type Field = { key: string; label: string; unit?: string; help?: string; kind?: 'number' | 'money' | 'select' | 'text'; options?: [string, string][]; optional?: boolean; placeholder?: string };
 
 const RULES: Field[] = [
   { key: 'max_advance_minutes', label: 'Book up to', unit: 'min ahead' },
@@ -31,6 +31,10 @@ const COMMERCIAL: Field[] = [
   { key: 'commission_pct', label: 'Commission', unit: '% of the parking fee' },
   { key: 'min_commission', label: 'Minimum commission', kind: 'money' },
   { key: 'max_commission', label: 'Maximum commission', kind: 'money', optional: true },
+  {
+    key: 'razorpay_account_id', label: 'Mall Razorpay account', kind: 'text', optional: true, placeholder: 'acc_…',
+    help: "The mall's Razorpay Route linked account. Its share of each payment is sent here automatically.",
+  },
 ];
 
 export default function SettingsPage() {
@@ -92,6 +96,7 @@ function Section({ title, note, summary, fields, settings, editable, onSave }: {
     const patch = Object.fromEntries(changed.map((f) => {
       const v = draft[f.key];
       if (f.kind === 'select') return [f.key, v];
+      if (f.kind === 'text') return [f.key, v.trim() === '' ? null : v.trim()];
       return [f.key, v.trim() === '' ? null : Number(v)];
     }));
     try {
@@ -112,7 +117,10 @@ function Section({ title, note, summary, fields, settings, editable, onSave }: {
         {fields.map((f) => (
           <label key={f.key}>
             <span>{f.label}</span>
-            {f.kind === 'select' ? (
+            {f.kind === 'text' ? (
+              <input value={draft[f.key]} disabled={!editable} placeholder={f.placeholder}
+                onChange={(e) => setDraft({ ...draft, [f.key]: e.target.value })} />
+            ) : f.kind === 'select' ? (
               <select value={draft[f.key]} disabled={!editable} onChange={(e) => setDraft({ ...draft, [f.key]: e.target.value })}>
                 {f.options!.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
               </select>

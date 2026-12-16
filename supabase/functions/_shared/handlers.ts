@@ -1,7 +1,8 @@
 // HTTP handlers shared by the Supabase Edge Functions and the local demo server.
 
 import type { AuthUser, Row, Store } from './store.ts';
-import { sha256Hex } from './crypto.ts';
+import { sha256Hex, hmacB64url, b64urlEncode, b64urlDecodeToString, safeEqual } from './crypto.ts';
+import { toPaise, type PaymentGateway } from './payments.ts';
 import { signQr, verifyQr, QrError } from './qr.ts';
 import { verifyWebhook } from './webhook.ts';
 import { getAdapter, AdapterError } from './adapters.ts';
@@ -14,6 +15,12 @@ export interface Ctx {
   getUser: (req: Request) => Promise<AuthUser | null>;
   /** Demo only: lets the app confirm a booking without a real payment. */
   testPayments?: boolean;
+  /** Razorpay, when configured. Without it only test payments are possible. */
+  payments?: PaymentGateway | null;
+  /** Address of the hosted checkout page (the dashboard's /pay page). */
+  checkoutPageUrl?: (req: Request) => string;
+  /** Shared key the scheduler sends to the payments worker. */
+  workerKey?: string | null;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -133,7 +140,7 @@ export async function handleSiteWebhook(req: Request, ctx: Ctx): Promise<Respons
 
 // ---------------------------------------------------------------- driver app API
 
-const NUMERIC = ['latitude', 'longitude', 'parking_fee', 'booking_fee', 'total_payable', 'overstay_fee',
+const NUMERIC = ['latitude', 'longitude', 'parking_fee', 'booking_fee', 'total_payable', 'overstay_fee', 'overstay_due',
   'commission', 'site_payout', 'platform_revenue', 'commission_pct'];
 
 function clean(row: Row): Row {
@@ -179,6 +186,9 @@ export async function handleAppApi(req: Request, ctx: Ctx): Promise<Response> {
       return json(200, clean(await ctx.store.quote(siteId, minutes, startAt)));
     }
 
+    if (method === 'GET' && path === '/checkout/info') return checkoutInfo(url.searchParams.get('t') ?? '', ctx);
+    if (method === 'POST' && path === '/checkout/verify') return checkoutVerify(req, ctx);
+
     if (parts[0] !== 'bookings') return fail(404, 'not_found');
     const user = await ctx.getUser(req);
     if (!user) return fail(401, 'unauthorized');
@@ -211,6 +221,11 @@ export async function handleAppApi(req: Request, ctx: Ctx): Promise<Response> {
       return b ? json(200, clean(b)) : fail(404, 'booking_not_found');
     }
     if (action === 'qr' && method === 'POST') return issueQr(id, user, ctx);
+    if (method === 'POST' && ((action === 'pay' && !parts[3]) || (action === 'overstay' && parts[3] === 'pay'))) {
+      const [b] = await ctx.store.myBookings(user, id);
+      if (!b) return fail(404, 'booking_not_found');
+      return startPayment(req, id, action === 'pay' ? 'booking' : 'overstay', ctx);
+    }
     if (action === 'cancel' && method === 'POST') {
       await ctx.store.cancelBooking(user, id);
       const [b] = await ctx.store.myBookings(user, id);
@@ -313,6 +328,166 @@ export async function handleOperatorApi(req: Request, ctx: Ctx): Promise<Respons
       }
     }
     return fail(404, 'not_found');
+  } catch (e) {
+    return opsError(e);
+  }
+}
+
+// ---------------------------------------------------------------- payments
+
+const CHECKOUT_TTL_MS = 30 * 60 * 1000;
+
+/** Short-lived token that lets the hosted checkout page pay for one payment, without a sign-in. */
+async function signCheckoutToken(paymentId: string, bookingId: string, expires: Date, secret: string) {
+  const payload = b64urlEncode(JSON.stringify({ p: paymentId, b: bookingId, e: Math.floor(expires.getTime() / 1000) }));
+  return `CK1.${payload}.${await hmacB64url('checkout:' + secret, payload)}`;
+}
+
+async function readCheckoutToken(token: string, ctx: Ctx): Promise<{ p: string; b: string } | null> {
+  const parts = token.split('.');
+  if (parts.length !== 3 || parts[0] !== 'CK1') return null;
+  if (!safeEqual(await hmacB64url('checkout:' + ctx.qrSecret, parts[1]), parts[2])) return null;
+  try {
+    const v = JSON.parse(b64urlDecodeToString(parts[1]));
+    if (typeof v.p !== 'string' || typeof v.b !== 'string' || typeof v.e !== 'number') return null;
+    if (ctx.now().getTime() / 1000 > v.e) return null;
+    return { p: v.p, b: v.b };
+  } catch {
+    return null;
+  }
+}
+
+/** Creates (or reuses) the Razorpay order for a booking or its overstay and returns the checkout link. */
+async function startPayment(req: Request, bookingId: string, kind: 'booking' | 'overstay', ctx: Ctx): Promise<Response> {
+  const gw = ctx.payments;
+  if (!gw) {
+    if (kind === 'booking' && ctx.testPayments) return json(200, { mode: 'test' });
+    return fail(503, 'payments_unavailable');
+  }
+  const prep = await ctx.store.service('pay_prepare', { p_booking_id: bookingId, p_kind: kind }) as Row;
+  let orderId = prep.order_id as string | null;
+  if (!orderId) {
+    const order = await gw.createOrder({
+      amount: toPaise(prep.amount),
+      currency: 'INR',
+      receipt: String(prep.receipt),
+      notes: { booking_id: bookingId, payment_id: String(prep.payment_id), kind, vehicle: String(prep.vehicle_plate) },
+      transfer: prep.transfer_account && Number(prep.transfer_amount) > 0
+        ? { account: String(prep.transfer_account), amount: toPaise(prep.transfer_amount) }
+        : undefined,
+    });
+    await ctx.store.service('pay_attach_order', { p_payment_id: prep.payment_id, p_order_id: order.id });
+    // If two requests raced, use whichever order was stored first.
+    orderId = ((await ctx.store.service('pay_checkout_info', { p_payment_id: prep.payment_id })) as Row).order_id;
+  }
+  const token = await signCheckoutToken(String(prep.payment_id), bookingId, new Date(ctx.now().getTime() + CHECKOUT_TTL_MS), ctx.qrSecret);
+  const page = ctx.checkoutPageUrl ? ctx.checkoutPageUrl(req) : `${new URL(req.url).origin}/pay/`;
+  return json(200, {
+    mode: 'razorpay', checkout_url: `${page}?t=${encodeURIComponent(token)}`, order_id: orderId,
+    amount: Number(prep.amount), key_id: gw.keyId,
+  });
+}
+
+async function checkoutInfo(token: string, ctx: Ctx): Promise<Response> {
+  if (!ctx.payments) return fail(503, 'payments_unavailable');
+  const t = await readCheckoutToken(token, ctx);
+  if (!t) return fail(401, 'link_expired');
+  const info = await ctx.store.service('pay_checkout_info', { p_payment_id: t.p }) as Row | null;
+  if (!info || !info.order_id) return fail(404, 'payment_not_found');
+  return json(200, {
+    key_id: ctx.payments.keyId, order_id: info.order_id, amount_paise: toPaise(info.amount), currency: info.currency,
+    kind: info.kind, status: info.status, booking_status: info.booking_status, site_name: info.site_name,
+    vehicle_plate: info.vehicle_plate, duration_minutes: info.duration_minutes,
+  });
+}
+
+async function checkoutVerify(req: Request, ctx: Ctx): Promise<Response> {
+  if (!ctx.payments) return fail(503, 'payments_unavailable');
+  const body = await readJson(req);
+  const t = await readCheckoutToken(String(body?.t ?? ''), ctx);
+  if (!t) return fail(401, 'link_expired');
+  const info = await ctx.store.service('pay_checkout_info', { p_payment_id: t.p }) as Row | null;
+  if (!info?.order_id) return fail(404, 'payment_not_found');
+  // The order id must be ours, not the one the browser sends back.
+  const ok = await ctx.payments.verifyPayment(String(info.order_id), String(body?.razorpay_payment_id ?? ''), String(body?.razorpay_signature ?? ''));
+  if (!ok) return fail(400, 'bad_signature');
+  const result = await ctx.store.service('pay_mark_paid', {
+    p_order_id: info.order_id, p_provider_payment_id: String(body?.razorpay_payment_id),
+  }) as Row;
+  return json(200, result);
+}
+
+/** Razorpay webhook: payment.captured, order.paid, payment.failed, refund.processed, refund.failed. */
+export async function handleRazorpayWebhook(req: Request, ctx: Ctx): Promise<Response> {
+  if (req.method !== 'POST') return fail(405, 'method_not_allowed');
+  if (!ctx.payments) return fail(503, 'payments_unavailable');
+  const raw = await req.text();
+  if (!(await ctx.payments.verifyWebhook(raw, req.headers.get('x-razorpay-signature')))) return fail(401, 'bad_signature');
+
+  let evt: Row;
+  try {
+    evt = JSON.parse(raw);
+  } catch {
+    return fail(400, 'invalid_json');
+  }
+  const payment = evt?.payload?.payment?.entity as Row | undefined;
+  const order = evt?.payload?.order?.entity as Row | undefined;
+  const refund = evt?.payload?.refund?.entity as Row | undefined;
+  try {
+    switch (evt.event) {
+      case 'payment.captured':
+      case 'order.paid': {
+        const orderId = order?.id ?? payment?.order_id;
+        if (!orderId || !payment?.id) return json(200, { ok: true, ignored: 'no_order' });
+        const r = await ctx.store.service('pay_mark_paid', {
+          p_order_id: orderId, p_provider_payment_id: payment.id, p_amount_paise: payment.amount ?? null,
+        });
+        return json(200, { ok: true, result: r });
+      }
+      case 'payment.failed':
+        if (payment?.order_id) {
+          await ctx.store.service('pay_mark_failed', { p_order_id: payment.order_id, p_reason: payment.error_description ?? 'failed' });
+        }
+        return json(200, { ok: true });
+      case 'refund.processed':
+      case 'refund.failed':
+        if (refund?.id) await ctx.store.service('refund_processed', { p_provider_refund_id: refund.id, p_status: refund.status ?? evt.event.split('.')[1] });
+        return json(200, { ok: true });
+      default:
+        return json(200, { ok: true, ignored: evt.event });
+    }
+  } catch (e) {
+    return opsError(e);
+  }
+}
+
+/** Expires bookings and sends queued refunds to Razorpay. Run every few minutes. */
+export async function runPaymentsWorker(ctx: Ctx) {
+  const expired = await ctx.store.service('expire_bookings', {});
+  let requested = 0;
+  let failed = 0;
+  if (ctx.payments) {
+    const pending = (await ctx.store.service('refunds_pending', { p_limit: 20 })) as Row[];
+    for (const r of pending) {
+      try {
+        const res = await ctx.payments.refund(String(r.provider_payment_id), toPaise(r.amount), Boolean(r.reverse_transfer),
+          { booking_id: String(r.booking_id), reason: String(r.reason) });
+        await ctx.store.service('refund_mark', { p_refund_id: r.refund_id, p_status: res.status === 'processed' ? 'processed' : 'requested', p_provider_refund_id: res.id });
+        requested++;
+      } catch (e) {
+        await ctx.store.service('refund_mark', { p_refund_id: r.refund_id, p_status: 'failed', p_error: (e as Error).message.slice(0, 300) });
+        failed++;
+      }
+    }
+  }
+  return { expired, refunds: { requested, failed } };
+}
+
+export async function handlePaymentsWorker(req: Request, ctx: Ctx): Promise<Response> {
+  const key = req.headers.get('x-worker-key');
+  if (!ctx.workerKey || !key || !safeEqual(key, ctx.workerKey)) return fail(401, 'unauthorized');
+  try {
+    return json(200, await runPaymentsWorker(ctx));
   } catch (e) {
     return opsError(e);
   }

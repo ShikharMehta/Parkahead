@@ -54,6 +54,12 @@ export const OPS_FUNCTIONS = [
 ] as const;
 export type OpsFunction = typeof OPS_FUNCTIONS[number];
 
+export const SERVICE_FUNCTIONS = [
+  'pay_prepare', 'pay_attach_order', 'pay_checkout_info', 'pay_mark_paid', 'pay_mark_failed',
+  'refunds_pending', 'refund_mark', 'refund_processed', 'expire_bookings',
+] as const;
+export type ServiceFunction = typeof SERVICE_FUNCTIONS[number];
+
 export interface Store {
   listSites(): Promise<Row[]>;
   quote(siteId: string, minutes: number, startAt: Date): Promise<Row>;
@@ -63,6 +69,8 @@ export interface Store {
   confirmPayment(id: string, paymentRef: string): Promise<void>;
   /** Calls one of the operator dashboard's ops_* database functions as the user. */
   ops(user: AuthUser, fn: OpsFunction, args: Record<string, unknown>): Promise<unknown>;
+  /** Calls a payment/maintenance database function with the service role. */
+  service(fn: ServiceFunction, args: Record<string, unknown>): Promise<unknown>;
 
   getBooking(id: string): Promise<BookingRef | null>;
   getBookingForUser(id: string, userId: string): Promise<BookingRef | null>;

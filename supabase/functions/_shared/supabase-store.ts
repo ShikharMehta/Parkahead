@@ -1,7 +1,7 @@
 // Store backed by Supabase. Used by the Edge Functions.
 // Gate and payment calls use the service role; driver calls run as the driver.
 
-import type { AuthUser, BookingRef, GateDecision, GateEventInput, GateRef, NewBooking, OpsFunction, Row, Store } from './store.ts';
+import type { AuthUser, BookingRef, GateDecision, GateEventInput, GateRef, NewBooking, OpsFunction, Row, ServiceFunction, Store } from './store.ts';
 
 // deno-lint-ignore no-explicit-any
 type Client = any;
@@ -77,5 +77,9 @@ export class SupabaseStore implements Store {
 
   async ops(user: AuthUser, fn: OpsFunction, args: Record<string, unknown>): Promise<unknown> {
     return check(await this.asUser(user.token).rpc(fn, args));
+  }
+
+  async service(fn: ServiceFunction, args: Record<string, unknown>): Promise<unknown> {
+    return check(await this.db.rpc(fn, args));
   }
 }

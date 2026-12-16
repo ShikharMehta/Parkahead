@@ -33,6 +33,7 @@ Map<String, dynamic> bookingJson(String status) => {
       'total_payable': 80,
       'overstay_minutes': 0,
       'overstay_fee': 0,
+      'overstay_due': 0,
     };
 
 /// A fake ParkAhead server: one mall, and bookings that go pending -> reserved.
@@ -69,6 +70,8 @@ class FakeServer {
         expect(sent['plate'], 'UP16AB1234');
         status = 'pending_payment';
         body = bookingJson(status!);
+      case 'POST /bookings/$bookingId/pay':
+        body = {'mode': 'test'};
       case 'POST /bookings/$bookingId/pay-test':
         status = 'reserved';
         body = bookingJson(status!);
@@ -128,7 +131,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(milliseconds: 400));
 
-    expect(server.requests, containsAllInOrder(['POST /bookings', 'POST /bookings/$bookingId/pay-test']));
+    expect(server.requests,
+        containsAllInOrder(['POST /bookings', 'POST /bookings/$bookingId/pay', 'POST /bookings/$bookingId/pay-test']));
     expect(find.text('Booked and paid. Your space is held.'), findsOneWidget);
     expect(find.text('P1-A'), findsOneWidget);
     expect(find.byKey(const Key('ticket-qr')), findsOneWidget);

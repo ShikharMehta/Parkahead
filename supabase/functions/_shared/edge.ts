@@ -2,6 +2,7 @@
 
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { SupabaseStore } from './supabase-store.ts';
+import { RazorpayGateway } from './payments.ts';
 import type { Ctx } from './handlers.ts';
 
 export function edgeCtx(): Ctx {
@@ -29,6 +30,16 @@ export function edgeCtx(): Ctx {
     },
     // Never enable test payments in production.
     testPayments: Deno.env.get('PARKAHEAD_TEST_PAYMENTS') === 'true',
+    payments: Deno.env.get('RAZORPAY_KEY_ID') && Deno.env.get('RAZORPAY_KEY_SECRET')
+      ? new RazorpayGateway({
+          keyId: Deno.env.get('RAZORPAY_KEY_ID')!,
+          keySecret: Deno.env.get('RAZORPAY_KEY_SECRET')!,
+          webhookSecret: Deno.env.get('RAZORPAY_WEBHOOK_SECRET') ?? null,
+        })
+      : null,
+    // The dashboard's hosted checkout page, e.g. https://ops.example.com/pay/
+    checkoutPageUrl: () => Deno.env.get('PARKAHEAD_CHECKOUT_URL') ?? '',
+    workerKey: Deno.env.get('PARKAHEAD_WORKER_KEY') ?? null,
   };
 }
 

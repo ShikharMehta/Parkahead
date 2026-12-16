@@ -18,6 +18,10 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+        env:
+          # Optional: enables the live Razorpay test-mode checks. Test keys only.
+          RAZORPAY_KEY_ID: ${{ secrets.RAZORPAY_KEY_ID }}
+          RAZORPAY_KEY_SECRET: ${{ secrets.RAZORPAY_KEY_SECRET }}
 
   dashboard:
     name: Operator dashboard (type-check, build)

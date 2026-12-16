@@ -163,3 +163,13 @@ fieldset > button.link { align-self: flex-start; }
   .kpis, .price-strip { grid-template-columns: repeat(2, 1fr); }
   .zone-grid, .settings-grid { grid-template-columns: 1fr; }
 }
+
+/* Hosted checkout */
+.pay { min-height: 100vh; display: grid; place-items: center; padding: 20px; background: var(--bg); }
+.pay-card { width: min(400px, 100%); background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 16px; }
+.pay-summary { border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: flex; flex-direction: column; gap: 2px; }
+.pay-amount { font-size: 34px; font-weight: 800; letter-spacing: -0.02em; margin: 2px 0 6px; }
+.pay h1 { font-size: 20px; margin: 8px 0; }
+button.big { padding: 14px; font-size: 16px; border-radius: 12px; }
+.center { text-align: center; }
+.tick { width: 56px; height: 56px; border-radius: 50%; background: var(--teal-100); color: var(--teal); display: grid; place-items: center; font-size: 28px; font-weight: 800; margin: 4px auto 0; }

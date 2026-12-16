@@ -7,14 +7,18 @@ import 'package:url_launcher/url_launcher.dart';
 import '../api/models.dart';
 import '../app_state.dart';
 import '../format.dart';
+import '../payments.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 
 class TicketScreen extends StatefulWidget {
-  const TicketScreen({super.key, required this.bookingId, this.justBooked = false});
+  const TicketScreen({super.key, required this.bookingId, this.justBooked = false, this.awaitingPayment = false});
 
   final String bookingId;
   final bool justBooked;
+
+  /// The Razorpay page was opened; show that we are waiting for it.
+  final bool awaitingPayment;
 
   @override
   State<TicketScreen> createState() => _TicketScreenState();
@@ -109,11 +113,25 @@ class _TicketScreenState extends State<TicketScreen> {
                   label: const Text('Directions to the mall'),
                   style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(48)),
                 ),
-              if (b.status == 'pending_payment') ...[
+              if (b.overstayDue > 0) ...[
                 const SizedBox(height: 12),
                 FilledButton(
-                  onPressed: _busy ? null : () => _act(() => AppScope.read(context).api.payTest(b.id)),
-                  child: Text('Pay ${rupees(b.totalPayable)}'),
+                  key: const Key('pay-overstay'),
+                  onPressed: _busy ? null : () => _act(() => pay(AppScope.read(context).api, b.id, overstay: true)),
+                  child: Text('Pay overstay ${rupees(b.overstayDue)}'),
+                ),
+              ],
+              if (b.status == 'pending_payment') ...[
+                const SizedBox(height: 12),
+                if (widget.awaitingPayment)
+                  const Padding(
+                    padding: EdgeInsets.only(bottom: 8),
+                    child: Text('Waiting for your payment. This page updates by itself once it goes through.',
+                        textAlign: TextAlign.center, style: TextStyle(color: Colors.black54)),
+                  ),
+                FilledButton(
+                  onPressed: _busy ? null : () => _act(() => pay(AppScope.read(context).api, b.id)),
+                  child: Text(widget.awaitingPayment ? 'Open payment page again' : 'Pay ${rupees(b.totalPayable)}'),
                 ),
                 TextButton(
                   onPressed: _busy ? null : () => _act(() => AppScope.read(context).api.cancel(b.id)),
@@ -210,6 +228,7 @@ class _Guidance extends StatelessWidget {
       'completed' => (Icons.flag_outlined, 'You left at ${b.exitedAt == null ? '' : clock(b.exitedAt!)}. Thanks for parking with ParkAhead.'),
       'no_show' => (Icons.timer_off_outlined, 'Not used within the hold time, so the space was released. The fee is not refunded.'),
       'pending_payment' => (Icons.payment, 'Pay to confirm. Your space is not held until payment goes through.'),
+      'payment_expired' => (Icons.timer_off_outlined, 'Payment was not completed in time, so this booking was released. If money was taken, it is refunded automatically.'),
       _ => (Icons.info_outline, statusLabel(b.status)),
     };
     return Card(
@@ -246,6 +265,7 @@ class _Receipt extends StatelessWidget {
           if (b.overstayFee > 0) ...[
             const Divider(height: 20),
             LineItem('Overstay, ${duration(b.overstayMinutes)}', rupees(b.overstayFee), bold: true),
+            if (b.overstayDue > 0) LineItem('Still to pay', rupees(b.overstayDue), muted: true),
           ],
         ]),
       ),

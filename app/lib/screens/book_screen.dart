@@ -5,6 +5,7 @@ import '../api/api.dart';
 import '../api/models.dart';
 import '../app_state.dart';
 import '../format.dart';
+import '../payments.dart';
 import '../widgets/common.dart';
 import 'ticket_screen.dart';
 
@@ -71,12 +72,13 @@ class _BookScreenState extends State<BookScreen> {
       await state.setPlate(plate);
       final booking = await state.api.createBooking(
           siteId: widget.site.id, plate: plate, minutes: _minutes, startIn: _startIn);
-      // Phase 5 replaces this with Razorpay checkout. Demo builds confirm instantly.
-      await state.api.payTest(booking.id);
+      // Razorpay checkout opens in a browser tab; the ticket screen waits and updates when it is paid.
+      // On the demo server without Razorpay keys, payment is simulated and done at once.
+      final paidNow = await pay(state.api, booking.id);
       state.bookingsChanged();
       if (!mounted) return;
-      await Navigator.of(context).pushReplacement(
-          MaterialPageRoute<void>(builder: (_) => TicketScreen(bookingId: booking.id, justBooked: true)));
+      await Navigator.of(context).pushReplacement(MaterialPageRoute<void>(
+          builder: (_) => TicketScreen(bookingId: booking.id, justBooked: true, awaitingPayment: !paidNow)));
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } finally {
@@ -167,11 +169,11 @@ class _BookScreenState extends State<BookScreen> {
                 ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
                 : Text(q == null ? 'Pay' : 'Pay ${rupees(q.totalPayable)}'),
           ),
-          if (AppScope.of(context).config.isDemo)
-            const Padding(
-              padding: EdgeInsets.only(top: 8),
-              child: Text('Demo: payment is simulated.', textAlign: TextAlign.center, style: TextStyle(color: Colors.black45, fontSize: 12)),
-            ),
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: Text('Secure payment by Razorpay: UPI, cards, net banking and wallets.',
+                textAlign: TextAlign.center, style: TextStyle(color: Colors.black45, fontSize: 12)),
+          ),
         ],
       ),
     );

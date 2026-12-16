@@ -9,10 +9,29 @@ import { join, normalize, extname } from 'node:path';
 import type { PGlite } from '@electric-sql/pglite';
 import { freshDb, asUser, SITE, USER_A } from './db.ts';
 import { PgliteStore } from './pglite-store.ts';
-import { handleAppApi, handleOperatorApi, handleBookingQr, handleQrScan, handleSiteWebhook, json, type Ctx } from '../supabase/functions/_shared/handlers.ts';
+import {
+  handleAppApi, handleOperatorApi, handleBookingQr, handleQrScan, handleSiteWebhook, handleRazorpayWebhook,
+  runPaymentsWorker, json, type Ctx,
+} from '../supabase/functions/_shared/handlers.ts';
+import { RazorpayGateway } from '../supabase/functions/_shared/payments.ts';
 import { signWebhook } from '../supabase/functions/_shared/webhook.ts';
 
+// Optional .env next to package.json: RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET (test keys).
+const envFile = fileURLToPath(new URL('../.env', import.meta.url));
+if (existsSync(envFile)) {
+  for (const line of readFileSync(envFile, 'utf8').split(/\r?\n/)) {
+    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/);
+    if (m && process.env[m[1]] === undefined) process.env[m[1]] = m[2].replace(/^["']|["']$/g, '');
+  }
+}
+
 const PORT = Number(process.env.PORT ?? 8787);
+const RAZORPAY = process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET
+  ? new RazorpayGateway({
+      keyId: process.env.RAZORPAY_KEY_ID, keySecret: process.env.RAZORPAY_KEY_SECRET,
+      webhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET ?? null,
+    })
+  : null;
 const QR_SECRET = 'dev-only-qr-secret';
 const page = () => readFileSync(new URL('./simulator.html', import.meta.url), 'utf8');
 const qrLib = () => readFileSync(new URL('../node_modules/qrcode-generator/qrcode.js', import.meta.url), 'utf8');
@@ -33,7 +52,10 @@ async function boot() {
       const id = req.headers.get('x-demo-user');
       return id && /^[0-9a-f-]{36}$/i.test(id) ? { id, token: 'demo' } : null;
     },
-    testPayments: true,
+    // With Razorpay test keys in .env the app uses real (test-mode) checkout; otherwise payment is simulated.
+    testPayments: !RAZORPAY,
+    payments: RAZORPAY,
+    checkoutPageUrl: (req) => `${new URL(req.url).origin}/ops/pay/`,
   };
 }
 
@@ -132,7 +154,9 @@ async function mockMallAnpr(body: any) {
 function toRequest(req: IncomingMessage, body: Buffer): Request {
   const headers = new Headers();
   for (const [k, v] of Object.entries(req.headers)) if (v !== undefined) headers.set(k, Array.isArray(v) ? v.join(',') : v);
-  return new Request(`http://localhost${req.url}`, {
+  // Keep the host the client used (e.g. a laptop's Wi-Fi address from a phone) so links point back correctly.
+  const host = /^[A-Za-z0-9.:\[\]-]+$/.test(req.headers.host ?? '') ? req.headers.host : `localhost:${PORT}`;
+  return new Request(`http://${host}${req.url}`, {
     method: req.method, headers, body: req.method === 'GET' || req.method === 'HEAD' ? undefined : body,
   });
 }
@@ -146,6 +170,7 @@ async function route(req: Request): Promise<Response> {
     case 'POST /functions/v1/booking-qr': return handleBookingQr(req, ctx);
     case 'POST /functions/v1/gate-qr-scan': return handleQrScan(req, ctx);
     case 'POST /functions/v1/site-webhook': return handleSiteWebhook(req, ctx);
+    case 'POST /functions/v1/razorpay-webhook': return handleRazorpayWebhook(req, ctx);
     case 'POST /mock-mall/anpr': return mockMallAnpr(await body());
     case 'GET /demo/state': return demoState();
     case 'POST /demo/book': return demoBook(await body());
@@ -176,10 +201,13 @@ async function onRequest(req: IncomingMessage, res: ServerResponse) {
 }
 
 await boot();
+// What the scheduler does in production: expire bookings and send queued refunds.
+setInterval(() => serial(() => runPaymentsWorker(ctx)).catch((e) => console.error('worker:', e.message)), 30_000);
 createServer(onRequest).listen(PORT, () => {
   console.log(`ParkAhead demo running at http://localhost:${PORT}`);
   console.log(`  Gate simulator:      http://localhost:${PORT}/`);
   console.log(`  Driver app (web):    http://localhost:${PORT}/app/`);
   console.log(`  Operator dashboard:  http://localhost:${PORT}/ops/`);
+  console.log(RAZORPAY ? `Payments: Razorpay test mode (key ${RAZORPAY.keyId})` : 'Payments: simulated (add Razorpay test keys to .env for real checkout)');
   console.log(`Demo mall: DLF Mall of India (4 app zones, 2,000 spaces). Ctrl+C to stop.`);
 });

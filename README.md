@@ -2,7 +2,7 @@
 
 Book a parking space at a mall, hospital or shopping complex up to 30 minutes ahead, pay by UPI, and drive in and out with no staff. ParkAhead plugs into each site's existing ANPR cameras and barriers; where a site has none, the driver scans a QR code at the gate.
 
-**Status: Phases 1–4 complete.** Backend (database, pricing, booking and gate rules), mock mall integration, signed QR codes, a local gate simulator, the Flutter driver app for Android and iOS, and the operator dashboard for malls. 43 backend tests and 3 app tests run on every push.
+**Status: Phases 1–5 complete.** Backend (database, pricing, booking and gate rules), mock mall integration, signed QR codes, a local gate simulator, the Flutter driver app for Android and iOS, and the operator dashboard for malls, and Razorpay payments with the mall's share settled to it automatically. 56 backend tests and 3 app tests run on every push, plus live Razorpay test-mode checks when keys are set.
 
 ## Try the demo
 
@@ -91,7 +91,7 @@ flutter build apk --dart-define=PARKAHEAD_MODE=supabase \
   --dart-define=SUPABASE_URL=https://<project>.supabase.co --dart-define=SUPABASE_ANON_KEY=<anon key>
 ```
 
-Payment is simulated in demo mode; Razorpay arrives in Phase 5.
+Payment opens Razorpay checkout (see Payments); on the demo server without Razorpay keys it is simulated.
 
 **Building locally:** install Flutter, then in `app/` run `./tool/ensure_platforms.sh` once (creates the Android, iOS and web folders with ParkAhead's settings), then `flutter run`. iOS builds need a Mac with Xcode.
 
@@ -133,6 +133,37 @@ A zone with live bookings can't be shrunk below them, closed or taken out of the
 | `POST /bookings/:id/qr` | driver | Signed QR code for a paid booking |
 | `POST /bookings/:id/pay-test` | driver | Demo only; off unless `PARKAHEAD_TEST_PAYMENTS=true` |
 
+## Payments (Razorpay)
+
+![Checkout page](docs/checkout.png)
+
+1. The driver taps **Pay**. The server creates a Razorpay order for the booking. If the mall has a Razorpay Route linked account, the order carries a transfer of the mall's share (e.g. ₹59.50 of ₹80), which Razorpay settles to the mall after capture.
+2. The app opens the hosted checkout page (the dashboard's `/pay`, with a 30-minute signed link). It works the same on Android, iOS and web: UPI, cards, net banking, wallets.
+3. On success the page sends Razorpay's signature to the server, which checks it against **our** order id and confirms the booking. The ticket in the app updates by itself.
+4. The `razorpay-webhook` function confirms the payment too, so it counts even if the driver closes the browser. Both paths are idempotent.
+
+Edge cases handled:
+
+| Case | What happens |
+|---|---|
+| Paid after the 10-minute payment window | Full refund, mall transfer reversed (`reverse_all`) |
+| No-show | Fee kept; if the site sets a no-show refund %, that share of the parking fee is refunded |
+| Overstay with "keep the barrier shut" | Exit holds; the app shows **Pay overstay**; the next exit scan opens |
+| Overstay with "open and bill" | Gate opens; the amount shows as due in the app |
+| Wrong amount or forged signature | Rejected |
+
+Refunds are queued in the database and sent by the `payments-worker` function, which also expires bookings. Schedule it every few minutes (Supabase: Integrations → Cron → HTTP request) with header `x-worker-key`.
+
+**Secrets** (never in the repo):
+
+| Where | Name | Value |
+|---|---|---|
+| GitHub → Settings → Secrets → Actions | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Test keys; enables the live test-mode checks in CI |
+| Laptop demo: `.env` next to `package.json` | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Test keys; the demo then uses real Razorpay test checkout |
+| Supabase: `supabase secrets set` | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `PARKAHEAD_CHECKOUT_URL`, `PARKAHEAD_WORKER_KEY` | Production |
+
+The mall's linked account (`acc_...`) is set by a ParkAhead admin in the dashboard's Settings. Razorpay **Route** must be enabled on your Razorpay account for transfers.
+
 ## Gate integration (Edge Functions)
 
 | Function | Called by | Auth | Purpose |
@@ -164,7 +195,7 @@ supabase/functions/operator-api  operator dashboard REST API
 dev/                        local demo server, gate simulator, embedded Postgres store
 app/                        Flutter driver app (Android, iOS, web)
 dashboard/                  Next.js operator dashboard (static export)
-tests/                      43 backend tests on an embedded Postgres (PGlite)
+tests/                      56 backend tests on an embedded Postgres (PGlite) + live Razorpay test-mode checks
 .github/workflows/ci.yml    tests, dashboard build, app analysis, APK and web builds, app screenshots
 ```
 
@@ -181,11 +212,10 @@ npm test
 2. Install the Supabase CLI, then `supabase link --project-ref <your-ref>`.
 3. `supabase db push` applies the migrations; run `supabase/seed.sql` in the SQL editor for demo data.
 4. `supabase secrets set QR_SIGNING_SECRET=<long random string>`
-5. `supabase functions deploy app-api operator-api booking-qr gate-qr-scan site-webhook`
+5. `supabase functions deploy app-api operator-api booking-qr gate-qr-scan site-webhook razorpay-webhook payments-worker`
 
 Keys stay in Supabase and your local `.env`, never in the repo. The seed's scanner keys and webhook secret are **demo only**; replace them for any real site.
 
 ## Next phases
 
-5. Razorpay payments with split settlement
 6. Notifications, hardening, deployment

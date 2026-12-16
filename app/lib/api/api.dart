@@ -19,6 +19,11 @@ class ApiException implements Exception {
     'SITE_NOT_FOUND': 'This mall is not taking bookings right now.',
     'CANNOT_CANCEL': 'Only unpaid bookings can be cancelled.',
     'test_payments_disabled': 'Online payment is not switched on yet.',
+    'payments_unavailable': 'Online payment is not switched on yet.',
+    'BOOKING_NOT_PAYABLE': 'This booking can no longer be paid. Please book again.',
+    'NOTHING_DUE': 'Nothing left to pay.',
+    'ALREADY_PAID': 'This is already paid.',
+    'RAZORPAY_ERROR': 'The payment service is busy. Please try again.',
     'unauthorized': 'Please sign in again.',
     'network': "Can't reach ParkAhead. Check your internet, or the server address in Settings.",
   };
@@ -83,6 +88,14 @@ class ParkAheadApi {
   Future<Booking> createBooking({required String siteId, required String plate, required int minutes, required int startIn}) async =>
       Booking.fromJson(await _send('POST', '/bookings',
           body: {'site_id': siteId, 'plate': plate, 'minutes': minutes, 'start_in': startIn}) as Map<String, dynamic>);
+
+  /// Starts paying for a booking: Razorpay checkout, or simulated payment on the demo server.
+  Future<PaymentStart> startPayment(String id) async =>
+      PaymentStart.fromJson(await _send('POST', '/bookings/$id/pay') as Map<String, dynamic>);
+
+  /// Starts paying the overstay charge on a booking.
+  Future<PaymentStart> startOverstayPayment(String id) async =>
+      PaymentStart.fromJson(await _send('POST', '/bookings/$id/overstay/pay') as Map<String, dynamic>);
 
   /// Demo and test builds only: confirms the booking without a real payment.
   Future<Booking> payTest(String id) async =>
