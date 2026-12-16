@@ -15,3 +15,6 @@ verify_jwt = true
 # booking routes check the user token inside the function.
 [functions.app-api]
 verify_jwt = false
+
+[functions.operator-api]
+verify_jwt = true

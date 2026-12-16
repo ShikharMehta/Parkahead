@@ -229,3 +229,91 @@ export async function handleAppApi(req: Request, ctx: Ctx): Promise<Response> {
     return dbError(e);
   }
 }
+
+// ---------------------------------------------------------------- operator dashboard API
+
+function opsError(e: unknown): Response {
+  const msg = e instanceof Error ? e.message : String(e);
+  const code = msg.match(/^[A-Z_]{4,}/)?.[0];
+  if (!code) return fail(500, 'internal_error');
+  const detail = msg.includes(':') ? msg.slice(msg.indexOf(':') + 1).trim() : undefined;
+  const status = code === 'UNAUTHORIZED' ? 401 : code.startsWith('FORBIDDEN') ? 403 : code.endsWith('NOT_FOUND') ? 404 : 400;
+  return json(status, detail ? { error: code, detail } : { error: code });
+}
+
+/**
+ * REST API for the operator dashboard, mounted at /functions/v1/operator-api.
+ * Access rules live in the database (ops_* functions); this layer only routes.
+ *   GET   /sites
+ *   GET   /sites/:id/overview?day=YYYY-MM-DD
+ *   GET   /sites/:id/bookings?status=&q=&day=&limit=
+ *   GET   /sites/:id/tariffs        POST /sites/:id/tariffs        PUT /sites/:id/tariffs/:tariffId
+ *   GET   /sites/:id/quote?minutes=&at=&zone_type=
+ *   GET   /sites/:id/zones          PATCH /sites/:id/zones/:zoneId
+ *   GET   /sites/:id/settings       PATCH /sites/:id/settings
+ */
+export async function handleOperatorApi(req: Request, ctx: Ctx): Promise<Response> {
+  const url = new URL(req.url);
+  const path = url.pathname.replace(/^.*\/operator-api/, '').replace(/\/+$/, '') || '/';
+  const parts = path.split('/').filter(Boolean);
+  const q = (k: string) => url.searchParams.get(k) || null;
+  const m = req.method;
+
+  const user = await ctx.getUser(req);
+  if (!user) return fail(401, 'unauthorized');
+  const ops = (fn: Parameters<Store['ops']>[1], args: Record<string, unknown>) => ctx.store.ops(user, fn, args);
+
+  try {
+    if (m === 'GET' && path === '/sites') return json(200, await ops('ops_my_sites', {}));
+    if (parts[0] !== 'sites' || !parts[1] || !UUID.test(parts[1])) return fail(404, 'not_found');
+    const site = parts[1];
+    const section = parts[2];
+    const sub = parts[3];
+    if (sub && !UUID.test(sub)) return fail(404, 'not_found');
+
+    if (m === 'GET' && section === 'overview' && !sub) {
+      return json(200, await ops('ops_overview', { p_site_id: site, p_day: q('day') }));
+    }
+    if (m === 'GET' && section === 'bookings' && !sub) {
+      return json(200, await ops('ops_bookings', {
+        p_site_id: site, p_status: q('status'), p_query: q('q'), p_day: q('day'),
+        p_limit: intParam(q('limit') ?? '100', 1, 500) ?? 100,
+      }));
+    }
+    if (section === 'tariffs') {
+      if (m === 'GET' && !sub) return json(200, await ops('ops_tariffs', { p_site_id: site }));
+      if ((m === 'POST' && !sub) || (m === 'PUT' && sub)) {
+        const body = await readJson(req);
+        if (!body) return fail(400, 'invalid_body');
+        const tariff = { ...body, id: m === 'PUT' ? sub : null };
+        return json(m === 'POST' ? 201 : 200, await ops('ops_save_tariff', { p_site_id: site, p_tariff: tariff }));
+      }
+    }
+    if (m === 'GET' && section === 'quote' && !sub) {
+      const minutes = intParam(q('minutes'), 1, 7 * 1440);
+      if (minutes === null) return fail(400, 'invalid_minutes');
+      return json(200, clean(await ops('ops_quote', {
+        p_site_id: site, p_minutes: minutes, p_at: q('at') ?? ctx.now().toISOString(), p_zone_type: q('zone_type') ?? 'standard',
+      }) as Row));
+    }
+    if (section === 'zones') {
+      if (m === 'GET' && !sub) return json(200, await ops('ops_zones', { p_site_id: site }));
+      if (m === 'PATCH' && sub) {
+        const body = await readJson(req);
+        if (!body) return fail(400, 'invalid_body');
+        return json(200, await ops('ops_update_zone', { p_site_id: site, p_zone_id: sub, p_patch: body }));
+      }
+    }
+    if (section === 'settings' && !sub) {
+      if (m === 'GET') return json(200, await ops('ops_settings', { p_site_id: site }));
+      if (m === 'PATCH') {
+        const body = await readJson(req);
+        if (!body) return fail(400, 'invalid_body');
+        return json(200, await ops('ops_update_settings', { p_site_id: site, p_patch: body }));
+      }
+    }
+    return fail(404, 'not_found');
+  } catch (e) {
+    return opsError(e);
+  }
+}

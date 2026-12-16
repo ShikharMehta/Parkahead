@@ -48,6 +48,12 @@ export interface NewBooking {
 // deno-lint-ignore no-explicit-any
 export type Row = Record<string, any>;
 
+export const OPS_FUNCTIONS = [
+  'ops_my_sites', 'ops_overview', 'ops_bookings', 'ops_tariffs', 'ops_zones', 'ops_settings',
+  'ops_save_tariff', 'ops_update_zone', 'ops_update_settings', 'ops_quote',
+] as const;
+export type OpsFunction = typeof OPS_FUNCTIONS[number];
+
 export interface Store {
   listSites(): Promise<Row[]>;
   quote(siteId: string, minutes: number, startAt: Date): Promise<Row>;
@@ -55,6 +61,8 @@ export interface Store {
   myBookings(user: AuthUser, id?: string): Promise<Row[]>;
   cancelBooking(user: AuthUser, id: string): Promise<void>;
   confirmPayment(id: string, paymentRef: string): Promise<void>;
+  /** Calls one of the operator dashboard's ops_* database functions as the user. */
+  ops(user: AuthUser, fn: OpsFunction, args: Record<string, unknown>): Promise<unknown>;
 
   getBooking(id: string): Promise<BookingRef | null>;
   getBookingForUser(id: string, userId: string): Promise<BookingRef | null>;

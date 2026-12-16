@@ -2,7 +2,7 @@
 
 Book a parking space at a mall, hospital or shopping complex up to 30 minutes ahead, pay by UPI, and drive in and out with no staff. ParkAhead plugs into each site's existing ANPR cameras and barriers; where a site has none, the driver scans a QR code at the gate.
 
-**Status: Phases 1–3 complete.** Backend (database, pricing, booking and gate rules), mock mall integration, signed QR codes, a local gate simulator, and the Flutter driver app for Android and iOS. 32 backend tests and 3 app tests run on every push.
+**Status: Phases 1–4 complete.** Backend (database, pricing, booking and gate rules), mock mall integration, signed QR codes, a local gate simulator, the Flutter driver app for Android and iOS, and the operator dashboard for malls. 43 backend tests and 3 app tests run on every push.
 
 ## Try the demo
 
@@ -14,6 +14,16 @@ npm run demo
 ```
 
 ![Gate simulator](docs/simulator.png)
+
+The server prints three addresses:
+
+| Address | What it is |
+|---|---|
+| http://localhost:8787/ | Gate simulator |
+| http://localhost:8787/app/ | Driver app (web build; see the driver app section) |
+| http://localhost:8787/ops/ | Operator dashboard (run `npm run build:dashboard` once first) |
+
+The demo starts with a sample day of bookings at the demo mall, so the dashboard has data. Start empty with `DEMO_SAMPLE=0 npm run demo`.
 
 Open http://localhost:8787. The simulator runs the real gate handlers on an embedded Postgres, so no Supabase account is needed. You can book and pay (test mode), drive in through the mall's ANPR lane or a QR scanner, move the clock to trigger a no-show or an overstay, and watch the app zones and gate log update live.
 
@@ -85,6 +95,32 @@ Payment is simulated in demo mode; Razorpay arrives in Phase 5.
 
 **Building locally:** install Flutter, then in `app/` run `./tool/ensure_platforms.sh` once (creates the Android, iOS and web folders with ParkAhead's settings), then `flutter run`. iOS builds need a Mac with Xcode.
 
+## Operator dashboard (Next.js)
+
+![Operator dashboard](docs/dashboard.png)
+
+The dashboard lives in `dashboard/`. Pages:
+
+- **Overview:** the day's bookings, money split, cars parked now, no-shows, overstay, bookings by hour, live app zones and gate activity (refreshes every 10 seconds)
+- **Bookings:** search by vehicle number, filter by status and day
+- **Pricing:** what drivers pay now, and an editor for flat or hourly prices, free periods, peak multipliers, days, times and zone types
+- **Zones:** make any zone an app zone or return it to walk-ins, change space counts and zone types
+- **Settings:** booking rules and overstay rules; ParkAhead's commercial terms
+
+**Who can change what** (enforced in the database, not just the screen):
+
+| | Mall owner / manager | Mall viewer | ParkAhead admin |
+|---|---|---|---|
+| See overview, bookings, prices, zones, settings | Yes | Yes | Yes, all sites |
+| Change prices, zones, booking and overstay rules | Yes | No | Yes |
+| Change booking fee and commission | No | No | Yes |
+
+A zone with live bookings can't be shrunk below them, closed or taken out of the app, and a site always keeps one all-day price.
+
+**Demo:** run `npm run build:dashboard` once, then `npm run demo` and open http://localhost:8787/ops/. Use the picker at the bottom left to switch between the mall manager and the ParkAhead admin.
+
+**Live:** copy `dashboard/.env.example` to `dashboard/.env.local`, set `NEXT_PUBLIC_PARKAHEAD_MODE=supabase` with your Supabase URL and anon key, then deploy `dashboard/` to Vercel. Operators sign in with an email code; add them to `site_members` first (ParkAhead admins: `profiles.role = 'admin'`).
+
 ## Driver app API (`app-api` Edge Function)
 
 | Route | Auth | Purpose |
@@ -124,10 +160,12 @@ supabase/migrations/        schema, functions, row-level security, scheduler, ga
 supabase/seed.sql           DLF Mall of India demo: 4 levels x 6 zones, 2,000 spaces, demo gates
 supabase/functions/         booking-qr, gate-qr-scan, site-webhook + shared handlers
 supabase/functions/app-api  driver app REST API
+supabase/functions/operator-api  operator dashboard REST API
 dev/                        local demo server, gate simulator, embedded Postgres store
 app/                        Flutter driver app (Android, iOS, web)
-tests/                      32 backend tests on an embedded Postgres (PGlite)
-.github/workflows/ci.yml    tests, app analysis, APK and web builds, app screenshots
+dashboard/                  Next.js operator dashboard (static export)
+tests/                      43 backend tests on an embedded Postgres (PGlite)
+.github/workflows/ci.yml    tests, dashboard build, app analysis, APK and web builds, app screenshots
 ```
 
 ## Run the tests
@@ -143,12 +181,11 @@ npm test
 2. Install the Supabase CLI, then `supabase link --project-ref <your-ref>`.
 3. `supabase db push` applies the migrations; run `supabase/seed.sql` in the SQL editor for demo data.
 4. `supabase secrets set QR_SIGNING_SECRET=<long random string>`
-5. `supabase functions deploy app-api booking-qr gate-qr-scan site-webhook`
+5. `supabase functions deploy app-api operator-api booking-qr gate-qr-scan site-webhook`
 
 Keys stay in Supabase and your local `.env`, never in the repo. The seed's scanner keys and webhook secret are **demo only**; replace them for any real site.
 
 ## Next phases
 
-4. Operator dashboard (Next.js)
 5. Razorpay payments with split settlement
 6. Notifications, hardening, deployment

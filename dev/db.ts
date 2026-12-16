@@ -23,13 +23,18 @@ const SUPABASE_STUB = `
 
 const GRANTS = `
   grant usage on schema public to anon, authenticated, service_role;
-  grant select on all tables in schema public to anon, authenticated;
+  -- Same table grants as Supabase: row-level security is what limits access.
+  grant select, insert, update, delete on all tables in schema public to anon, authenticated;
   grant all on all tables in schema public to service_role;
 `;
 
 export const SITE = '11111111-1111-4111-8111-111111111111';
 export const USER_A = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 export const USER_B = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+/** Demo mall manager (owner of DLF Mall of India). */
+export const USER_OPS = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+/** Demo ParkAhead admin. */
+export const USER_ADMIN = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
 
 export async function freshDb(): Promise<PGlite> {
   const db = new PGlite();
@@ -39,7 +44,12 @@ export async function freshDb(): Promise<PGlite> {
   }
   await db.exec(readFileSync(join(supabaseDir, 'seed.sql'), 'utf8'));
   await db.exec(GRANTS);
-  await db.exec(`insert into auth.users values ('${USER_A}'), ('${USER_B}')`);
+  await db.exec(`
+    insert into auth.users values ('${USER_A}'), ('${USER_B}'), ('${USER_OPS}'), ('${USER_ADMIN}');
+    insert into public.profiles (id, full_name, role) values
+      ('${USER_OPS}', 'Demo mall manager', 'operator'), ('${USER_ADMIN}', 'ParkAhead admin', 'admin');
+    insert into public.site_members (site_id, user_id, role) values ('${SITE}', '${USER_OPS}', 'owner');
+  `);
   return db;
 }
 

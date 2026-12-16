@@ -9,7 +9,7 @@ import { join, normalize, extname } from 'node:path';
 import type { PGlite } from '@electric-sql/pglite';
 import { freshDb, asUser, SITE, USER_A } from './db.ts';
 import { PgliteStore } from './pglite-store.ts';
-import { handleAppApi, handleBookingQr, handleQrScan, handleSiteWebhook, json, type Ctx } from '../supabase/functions/_shared/handlers.ts';
+import { handleAppApi, handleOperatorApi, handleBookingQr, handleQrScan, handleSiteWebhook, json, type Ctx } from '../supabase/functions/_shared/handlers.ts';
 import { signWebhook } from '../supabase/functions/_shared/webhook.ts';
 
 const PORT = Number(process.env.PORT ?? 8787);
@@ -22,6 +22,8 @@ let ctx: Ctx;
 
 async function boot() {
   db = await freshDb();
+  // Recent sample history so the operator dashboard is not empty. Set DEMO_SAMPLE=0 to start blank.
+  if (process.env.DEMO_SAMPLE !== '0') await db.exec(readFileSync(new URL('./sample-day.sql', import.meta.url), 'utf8'));
   ctx = {
     store: new PgliteStore(db),
     qrSecret: QR_SECRET,
@@ -45,17 +47,23 @@ const serial = <T>(fn: () => Promise<T>): Promise<T> => {
 
 // Serves the Flutter web build (app/build/web, built with --base-href /app/) if present.
 const MIME: Record<string, string> = {
+  '.txt': 'text/plain; charset=utf-8', '.woff2': 'font/woff2',
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.json': 'application/json',
   '.css': 'text/css', '.png': 'image/png', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.ttf': 'font/ttf',
   '.otf': 'font/otf', '.ico': 'image/x-icon', '.frag': 'application/octet-stream', '.bin': 'application/octet-stream',
 };
-const webRoot = fileURLToPath(new URL('../app/build/web/', import.meta.url));
-function serveApp(pathname: string): Response {
-  let rel = decodeURIComponent(pathname.slice('/app/'.length)) || 'index.html';
-  let file = normalize(join(webRoot, rel));
-  if (!file.startsWith(webRoot)) return json(404, { error: 'not_found' });
-  if (!existsSync(file) || statSync(file).isDirectory()) file = join(webRoot, 'index.html');
-  if (!existsSync(file)) return json(404, { error: 'app_not_built', hint: 'cd app && flutter build web --base-href /app/' });
+// Driver app web build (app/build/web, built with --base-href /app/) and the
+// operator dashboard export (dashboard/out, built with npm run build:dashboard).
+const appRoot = fileURLToPath(new URL('../app/build/web/', import.meta.url));
+const opsRoot = fileURLToPath(new URL('../dashboard/out/', import.meta.url));
+function serveStatic(root: string, prefix: string, pathname: string): Response {
+  const rel = decodeURIComponent(pathname.slice(prefix.length)) || 'index.html';
+  let file = normalize(join(root, rel));
+  if (!file.startsWith(root)) return json(404, { error: 'not_found' });
+  if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
+  if (!existsSync(file) && existsSync(file + '.html')) file += '.html';
+  if (!existsSync(file)) file = join(root, 'index.html');
+  if (!existsSync(file)) return json(404, { error: 'not_built', hint: prefix === '/ops/' ? 'npm run build:dashboard' : 'see README: driver app web build' });
   return new Response(readFileSync(file), { headers: { 'content-type': MIME[extname(file)] ?? 'application/octet-stream' } });
 }
 
@@ -143,9 +151,12 @@ async function route(req: Request): Promise<Response> {
     case 'POST /demo/book': return demoBook(await body());
     case 'POST /demo/time-travel': return demoTimeTravel(await body());
     case 'POST /demo/reset': await boot(); return json(200, { ok: true });
+    case 'GET /ops': return Response.redirect(new URL('/ops/', req.url), 302);
     default:
       if (pathname.startsWith('/functions/v1/app-api')) return handleAppApi(req, ctx);
-      if (pathname.startsWith('/app/')) return serveApp(pathname);
+      if (pathname.startsWith('/functions/v1/operator-api')) return handleOperatorApi(req, ctx);
+      if (pathname.startsWith('/app/')) return serveStatic(appRoot, '/app/', pathname);
+      if (pathname === '/ops' || pathname.startsWith('/ops/')) return serveStatic(opsRoot, '/ops/', pathname);
       return json(404, { error: 'not_found' });
   }
 }
@@ -167,5 +178,8 @@ async function onRequest(req: IncomingMessage, res: ServerResponse) {
 await boot();
 createServer(onRequest).listen(PORT, () => {
   console.log(`ParkAhead demo running at http://localhost:${PORT}`);
+  console.log(`  Gate simulator:      http://localhost:${PORT}/`);
+  console.log(`  Driver app (web):    http://localhost:${PORT}/app/`);
+  console.log(`  Operator dashboard:  http://localhost:${PORT}/ops/`);
   console.log(`Demo mall: DLF Mall of India (4 app zones, 2,000 spaces). Ctrl+C to stop.`);
 });

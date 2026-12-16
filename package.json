@@ -5,7 +5,8 @@
   "main": "index.js",
   "scripts": {
     "test": "vitest run",
-    "demo": "node --experimental-strip-types --no-warnings dev/server.ts"
+    "demo": "node --experimental-strip-types --no-warnings dev/server.ts",
+    "build:dashboard": "cd dashboard && npm install && npm run build:ops"
   },
   "keywords": [],
   "author": "",
