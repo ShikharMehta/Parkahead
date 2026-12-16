@@ -9,6 +9,7 @@ import 'package:parkahead/app_state.dart';
 import 'package:parkahead/auth.dart';
 import 'package:parkahead/config.dart';
 import 'package:parkahead/main.dart';
+import 'package:parkahead/widgets/common.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const siteId = '11111111-1111-4111-8111-111111111111';
@@ -157,9 +158,12 @@ void main() {
 
     await tester.enterText(find.byKey(const Key('plate')), 'up16ab1234');
     await tapButton(tester, find.byKey(const Key('pay')));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 400));
-    await tester.pump(const Duration(milliseconds: 400));
+    // Wait (up to 5 s of test time) for booking, payment and the ticket to load.
+    for (var i = 0; i < 25 && find.byKey(const Key('ticket-qr')).evaluate().isEmpty; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    final errors = find.byType(ErrorText).evaluate().map((e) => (e.widget as ErrorText).message).whereType<String>();
+    expect(errors, isEmpty, reason: 'error shown on the booking screen');
 
     expect(server.requests,
         containsAllInOrder(['POST /bookings', 'POST /bookings/$bookingId/pay', 'POST /bookings/$bookingId/pay-test']));
