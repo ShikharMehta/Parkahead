@@ -47,6 +47,14 @@ jobs:
       - run: npx next build
         env:
           NEXT_TELEMETRY_DISABLED: 1
+      - name: Build for the demo server (/ops)
+        run: rm -rf out && NEXT_PUBLIC_BASE_PATH=/ops npx next build
+        env:
+          NEXT_TELEMETRY_DISABLED: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: parkahead-ops
+          path: dashboard/out
 
   app:
     name: Driver app (analyze, test, build)
