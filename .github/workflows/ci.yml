@@ -60,7 +60,11 @@ jobs:
       - run: flutter analyze --no-fatal-infos
       - run: flutter test
       - run: flutter build web --release --base-href /app/
-      - run: flutter build apk --release
+      - name: Build Android APK (retries on network hiccups)
+        run: |
+          flutter build apk --release \
+            || (sleep 30 && flutter build apk --release) \
+            || (sleep 60 && flutter build apk --release)
       - uses: actions/setup-node@v4
         with:
           node-version: 22
