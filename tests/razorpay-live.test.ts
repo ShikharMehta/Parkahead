@@ -8,7 +8,14 @@ const keySecret = process.env.RAZORPAY_KEY_SECRET ?? '';
 
 describe.skipIf(!keyId || !keySecret)('Razorpay test mode (live)', () => {
   it('uses test keys only', () => {
-    expect(keyId.startsWith('rzp_test_')).toBe(true);
+    // Safe to report: the key id's prefix says the mode and contains nothing secret.
+    const trimmed = keyId.trim();
+    const problems = [
+      trimmed !== keyId ? 'RAZORPAY_KEY_ID has spaces or line breaks around it' : '',
+      keySecret.trim() !== keySecret ? 'RAZORPAY_KEY_SECRET has spaces or line breaks around it' : '',
+      !trimmed.startsWith('rzp_test_') ? `RAZORPAY_KEY_ID starts with "${trimmed.slice(0, 9)}", expected "rzp_test_" (a test key)` : '',
+    ].filter(Boolean);
+    expect(problems).toEqual([]);
   });
 
   it('creates an order and reads it back', async () => {

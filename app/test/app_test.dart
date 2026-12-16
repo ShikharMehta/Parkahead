@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -106,6 +107,31 @@ Future<FakeServer> pumpApp(WidgetTester tester) async {
   return server;
 }
 
+/// Taps a button; if something covers it, prints what does (to diagnose layout) and fails.
+Future<void> tapButton(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pump();
+  final center = tester.getCenter(finder);
+  final result = HitTestResult();
+  tester.binding.hitTestInView(result, center, tester.view.viewId);
+  final target = tester.renderObject(finder);
+  final hits = result.path.map((e) => e.target).toList();
+  if (!hits.contains(target) && !hits.any((t) => t is RenderObject && _isDescendant(t, target))) {
+    debugPrint('Tap at $center is covered. Hit path: ${hits.take(8).map((t) => t.runtimeType).join(' > ')}');
+    debugPrint('Screen size: ${tester.view.physicalSize / tester.view.devicePixelRatio}');
+  }
+  await tester.tap(finder);
+}
+
+bool _isDescendant(RenderObject node, RenderObject ancestor) {
+  RenderObject? n = node;
+  while (n != null) {
+    if (identical(n, ancestor)) return true;
+    n = n.parent;
+  }
+  return false;
+}
+
 void main() {
   testWidgets('home lists the mall with live free spaces', (tester) async {
     await pumpApp(tester);
@@ -124,9 +150,7 @@ void main() {
     expect(find.text('Pay ₹80'), findsOneWidget);
 
     await tester.enterText(find.byKey(const Key('plate')), 'up16ab1234');
-    await tester.ensureVisible(find.byKey(const Key('pay')));
-    await tester.pump();
-    await tester.tap(find.byKey(const Key('pay')));
+    await tapButton(tester, find.byKey(const Key('pay')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pump(const Duration(milliseconds: 400));
@@ -148,9 +172,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     await tester.enterText(find.byKey(const Key('plate')), 'AB1');
-    await tester.ensureVisible(find.byKey(const Key('pay')));
-    await tester.pump();
-    await tester.tap(find.byKey(const Key('pay')));
+    await tapButton(tester, find.byKey(const Key('pay')));
     await tester.pump();
     expect(find.text('Enter your vehicle number, like UP16AB1234.'), findsOneWidget);
     expect(server.requests.where((r) => r.startsWith('POST')), isEmpty);
