@@ -14,7 +14,7 @@ const SUPABASE_STUB = `
   create role authenticated nologin;
   create role service_role nologin bypassrls;
   create schema auth;
-  create table auth.users (id uuid primary key);
+  create table auth.users (id uuid primary key, email text);
   create function auth.uid() returns uuid language sql stable as
     $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
   grant usage on schema auth to anon, authenticated, service_role;
@@ -47,7 +47,8 @@ export async function freshDb(): Promise<PGlite> {
   await db.exec(`
     insert into auth.users values ('${USER_A}'), ('${USER_B}'), ('${USER_OPS}'), ('${USER_ADMIN}');
     insert into public.profiles (id, full_name, role) values
-      ('${USER_OPS}', 'Demo mall manager', 'operator'), ('${USER_ADMIN}', 'ParkAhead admin', 'admin');
+      ('${USER_OPS}', 'Demo mall manager', 'operator'), ('${USER_ADMIN}', 'ParkAhead admin', 'admin')
+    on conflict (id) do update set full_name = excluded.full_name, role = excluded.role;
     insert into public.site_members (site_id, user_id, role) values ('${SITE}', '${USER_OPS}', 'owner');
   `);
   return db;

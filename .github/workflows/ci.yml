@@ -17,6 +17,12 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check the Supabase Edge Functions (Deno)
+        working-directory: supabase/functions
+        run: for f in */index.ts; do deno check --node-modules-dir=none "$f"; done
       - run: npm test
         env:
           # Optional: enables the live Razorpay test-mode checks. Test keys only.

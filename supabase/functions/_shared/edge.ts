@@ -1,6 +1,6 @@
 // Wiring for Supabase Edge Functions (Deno).
 
-import { createClient } from 'jsr:@supabase/supabase-js@2';
+import { createClient } from 'npm:@supabase/supabase-js@2';
 import { SupabaseStore } from './supabase-store.ts';
 import { RazorpayGateway } from './payments.ts';
 import type { Ctx } from './handlers.ts';

@@ -74,7 +74,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           return { Authorization: `Bearer ${token}`, apikey: SUPABASE_ANON_KEY };
         },
         sendCode: async (e) => {
-          const { error } = await supabase.auth.signInWithOtp({ email: e, options: { shouldCreateUser: false } });
+          // New staff can sign in with any email; they see a site only once ParkAhead adds or invites them.
+          const { error } = await supabase.auth.signInWithOtp({ email: e, options: { shouldCreateUser: true } });
           if (error) throw error;
         },
         verifyCode: async (e, code) => {

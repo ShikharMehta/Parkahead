@@ -34,7 +34,7 @@ export class SupabaseStore implements Store {
       .eq('device_key_hash', hash).eq('kind', 'qr').eq('is_active', true).maybeSingle());
   }
 
-  async getSiteIntegration(siteId: string) {
+  async getSiteIntegration(siteId: string): Promise<{ adapter: string; webhook_secret: string } | null> {
     return check(await this.db.from('site_integrations').select('adapter, webhook_secret')
       .eq('site_id', siteId).eq('is_active', true).maybeSingle());
   }

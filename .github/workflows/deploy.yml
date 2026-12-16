@@ -1,0 +1,106 @@
+name: Deploy to Supabase
+
+# Runs only when started by hand: GitHub > Actions > "Deploy to Supabase" > Run workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      database:
+        description: Apply new database migrations
+        type: boolean
+        default: true
+      functions:
+        description: Deploy the server functions
+        type: boolean
+        default: true
+
+concurrency: deploy-production
+
+jobs:
+  deploy:
+    name: Deploy
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      SUPABASE_YES: 'true'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the required secrets are set
+        env:
+          QR_SIGNING_SECRET: ${{ secrets.QR_SIGNING_SECRET }}
+        run: |
+          missing=0
+          for v in SUPABASE_ACCESS_TOKEN SUPABASE_PROJECT_REF SUPABASE_DB_PASSWORD QR_SIGNING_SECRET; do
+            if [ -z "${!v}" ]; then echo "::error::Secret $v is not set (see GO-LIVE.md)"; missing=1; fi
+          done
+          exit $missing
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Link the Supabase project
+        run: supabase link --project-ref "$SUPABASE_PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
+
+      - name: Apply database migrations
+        if: inputs.database
+        run: supabase db push --password "$SUPABASE_DB_PASSWORD" --yes
+
+      - name: Set function secrets
+        if: inputs.functions
+        env:
+          QR_SIGNING_SECRET: ${{ secrets.QR_SIGNING_SECRET }}
+          RAZORPAY_KEY_ID: ${{ secrets.PROD_RAZORPAY_KEY_ID }}
+          RAZORPAY_KEY_SECRET: ${{ secrets.PROD_RAZORPAY_KEY_SECRET }}
+          RAZORPAY_WEBHOOK_SECRET: ${{ secrets.PROD_RAZORPAY_WEBHOOK_SECRET }}
+          PARKAHEAD_CHECKOUT_URL: ${{ secrets.PARKAHEAD_CHECKOUT_URL }}
+          PARKAHEAD_WORKER_KEY: ${{ secrets.PARKAHEAD_WORKER_KEY }}
+        run: |
+          f="$RUNNER_TEMP/functions.env"
+          : > "$f"
+          for v in QR_SIGNING_SECRET RAZORPAY_KEY_ID RAZORPAY_KEY_SECRET RAZORPAY_WEBHOOK_SECRET PARKAHEAD_CHECKOUT_URL PARKAHEAD_WORKER_KEY; do
+            if [ -n "${!v}" ]; then printf '%s=%s\n' "$v" "${!v}" >> "$f"; else echo "Not set (skipped): $v"; fi
+          done
+          supabase secrets set --env-file "$f"
+          rm -f "$f"
+
+      - name: Deploy server functions
+        if: inputs.functions
+        run: supabase functions deploy --use-api --yes
+
+      - name: Schedule the payments worker (every 2 minutes)
+        if: inputs.functions
+        env:
+          PARKAHEAD_WORKER_KEY: ${{ secrets.PARKAHEAD_WORKER_KEY }}
+        run: |
+          if [ -z "$PARKAHEAD_WORKER_KEY" ]; then echo "PARKAHEAD_WORKER_KEY not set: refunds will not be sent automatically."; exit 0; fi
+          sql="$RUNNER_TEMP/schedule.sql"
+          cat > "$sql" <<SQL
+          create extension if not exists pg_net;
+          select cron.unschedule(jobid) from cron.job where jobname = 'parkahead-payments-worker';
+          select cron.schedule('parkahead-payments-worker', '*/2 * * * *', \$job\$
+            select net.http_post(
+              url := 'https://${SUPABASE_PROJECT_REF}.supabase.co/functions/v1/payments-worker',
+              headers := jsonb_build_object('content-type', 'application/json', 'x-worker-key', '${PARKAHEAD_WORKER_KEY}'),
+              body := '{}'::jsonb)
+          \$job\$);
+          SQL
+          supabase db query --remote -f "$sql"
+          rm -f "$sql"
+
+      - name: Summary
+        run: |
+          base="https://${SUPABASE_PROJECT_REF}.supabase.co/functions/v1"
+          {
+            echo "## Deployed"
+            echo "| Function | Address |"
+            echo "|---|---|"
+            for f in app-api operator-api booking-qr gate-qr-scan site-webhook razorpay-webhook payments-worker; do
+              echo "| $f | $base/$f |"
+            done
+            echo
+            echo "Razorpay webhook URL: \`$base/razorpay-webhook\`"
+          } >> "$GITHUB_STEP_SUMMARY"
