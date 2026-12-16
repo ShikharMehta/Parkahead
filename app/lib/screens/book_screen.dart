@@ -6,6 +6,7 @@ import '../api/models.dart';
 import '../app_state.dart';
 import '../format.dart';
 import '../payments.dart';
+import '../reminders.dart';
 import '../widgets/common.dart';
 import 'ticket_screen.dart';
 
@@ -70,6 +71,7 @@ class _BookScreenState extends State<BookScreen> {
     });
     try {
       await state.setPlate(plate);
+      await Reminders.instance.requestPermission();
       final booking = await state.api.createBooking(
           siteId: widget.site.id, plate: plate, minutes: _minutes, startIn: _startIn);
       // Razorpay checkout opens in a browser tab; the ticket screen waits and updates when it is paid.

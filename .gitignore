@@ -2,3 +2,6 @@ node_modules/
 .env
 .env.*
 supabase/.temp/
+app/android/key.properties
+app/android/app/*.jks
+*.keystore

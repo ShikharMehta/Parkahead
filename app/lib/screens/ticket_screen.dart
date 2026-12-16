@@ -8,6 +8,7 @@ import '../api/models.dart';
 import '../app_state.dart';
 import '../format.dart';
 import '../payments.dart';
+import '../reminders.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 
@@ -52,6 +53,9 @@ class _TicketScreenState extends State<TicketScreen> {
       String? qr = _qr;
       if (b.hasQr && qr == null) qr = await api.qr(b.id);
       if (!mounted) return;
+      if (_b?.status != b.status) {
+        api.bookings().then(Reminders.instance.sync).catchError((_) {});
+      }
       setState(() {
         _b = b;
         _qr = b.hasQr ? qr : null;

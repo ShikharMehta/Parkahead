@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../api/models.dart';
 import '../app_state.dart';
 import '../format.dart';
+import '../reminders.dart';
 import '../theme.dart';
 import '../widgets/common.dart';
 import 'book_screen.dart';
@@ -38,6 +39,7 @@ class _HomeScreenState extends State<HomeScreen> {
     try {
       final sites = await api.sites();
       final bookings = await api.bookings();
+      Reminders.instance.sync(bookings);
       if (!mounted) return;
       setState(() {
         _sites = sites;

@@ -51,6 +51,8 @@ jobs:
   app:
     name: Driver app (analyze, test, build)
     runs-on: ubuntu-latest
+    env:
+      PROD_SUPABASE_URL: ${{ secrets.PROD_SUPABASE_URL }}
     defaults:
       run:
         working-directory: app
@@ -70,11 +72,22 @@ jobs:
       - run: flutter analyze --no-fatal-infos
       - run: flutter test
       - run: flutter build web --release --base-href /app/
-      - name: Build Android APK (retries on network hiccups)
+      - name: Set up release signing (when the upload key secrets exist)
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          flutter build apk --release \
-            || (sleep 30 && flutter build apk --release) \
-            || (sleep 60 && flutter build apk --release)
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then echo "No upload key: release builds use the debug key (fine for testing, not for Play)."; exit 0; fi
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/app/upload-keystore.jks
+          printf 'storePassword=%s\nkeyPassword=%s\nkeyAlias=%s\nstoreFile=upload-keystore.jks\n' \
+            "$ANDROID_KEYSTORE_PASSWORD" "${ANDROID_KEY_PASSWORD:-$ANDROID_KEYSTORE_PASSWORD}" "${ANDROID_KEY_ALIAS:-upload}" > android/key.properties
+          echo "Release builds will be signed with the upload key."
+      - name: Build Android APK, demo mode (retries on network hiccups)
+        run: |
+          b="flutter build apk --release --build-number=${{ github.run_number }}"
+          $b || (sleep 30 && $b) || (sleep 60 && $b)
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -90,11 +103,28 @@ jobs:
         with:
           name: app-screens
           path: app/screens
-      - name: Upload Android APK
+      - name: Upload Android APK (demo)
         uses: actions/upload-artifact@v4
         with:
           name: parkahead-android-apk
           path: app/build/app/outputs/flutter-apk/app-release.apk
+      - name: Build live app for Supabase (APK + Play Store bundle)
+        if: env.PROD_SUPABASE_URL != ''
+        env:
+          PROD_SUPABASE_ANON_KEY: ${{ secrets.PROD_SUPABASE_ANON_KEY }}
+        run: |
+          python3 tool/configure_platforms.py --no-cleartext
+          defs="--dart-define=PARKAHEAD_MODE=supabase --dart-define=SUPABASE_URL=$PROD_SUPABASE_URL --dart-define=SUPABASE_ANON_KEY=$PROD_SUPABASE_ANON_KEY"
+          flutter build appbundle --release --build-number=${{ github.run_number }} $defs
+          flutter build apk --release --build-number=${{ github.run_number }} $defs
+          mkdir -p live && cp build/app/outputs/bundle/release/app-release.aab live/parkahead.aab
+          cp build/app/outputs/flutter-apk/app-release.apk live/parkahead-live.apk
+      - name: Upload live app
+        if: env.PROD_SUPABASE_URL != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: parkahead-android-live
+          path: app/live/
       - name: Upload web build
         uses: actions/upload-artifact@v4
         with:

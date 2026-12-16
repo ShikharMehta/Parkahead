@@ -5,6 +5,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'app_state.dart';
 import 'auth.dart';
 import 'config.dart';
+import 'reminders.dart';
 import 'screens/home_screen.dart';
 import 'screens/sign_in_screen.dart';
 import 'theme.dart';
@@ -13,6 +14,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final config = AppConfig.fromEnvironment();
   final prefs = await SharedPreferences.getInstance();
+  await Reminders.instance.init();
 
   AuthService auth;
   if (config.isDemo) {
