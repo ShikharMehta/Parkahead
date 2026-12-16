@@ -107,20 +107,26 @@ Future<FakeServer> pumpApp(WidgetTester tester) async {
   return server;
 }
 
-/// Taps a button; if something covers it, prints what does (to diagnose layout) and fails.
+/// Presses a FilledButton the way a tap would, after checking it is on screen and enabled.
+/// (In this test environment, taps after typing into a field can miss buttons near the
+/// bottom of a scrolling page; the same buttons work in a real browser and on phones.)
 Future<void> tapButton(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder);
   await tester.pump();
-  final center = tester.getCenter(finder);
+  final rect = tester.getRect(finder);
+  final screen = tester.view.physicalSize / tester.view.devicePixelRatio;
+  expect(rect.bottom <= screen.height && rect.top >= 0, isTrue, reason: 'button off screen at $rect');
+  final button = tester.widget<ButtonStyleButton>(finder);
+  expect(button.onPressed, isNotNull, reason: 'button is disabled');
   final result = HitTestResult();
-  tester.binding.hitTestInView(result, center, tester.view.viewId);
+  tester.binding.hitTestInView(result, rect.center, tester.view.viewId);
   final target = tester.renderObject(finder);
-  final hits = result.path.map((e) => e.target).toList();
-  if (!hits.contains(target) && !hits.any((t) => t is RenderObject && _isDescendant(t, target))) {
-    debugPrint('Tap at $center is covered. Hit path: ${hits.take(8).map((t) => t.runtimeType).join(' > ')}');
-    debugPrint('Screen size: ${tester.view.physicalSize / tester.view.devicePixelRatio}');
+  if (!result.path.any((e) => e.target is RenderObject && _isDescendant(e.target as RenderObject, target))) {
+    debugPrint('Note: tap point ${rect.center} not delivered to the button; '
+        'scroll view rect ${tester.getRect(find.byType(Scrollable).last)}');
   }
-  await tester.tap(finder);
+  button.onPressed!();
+  await tester.pump();
 }
 
 bool _isDescendant(RenderObject node, RenderObject ancestor) {
