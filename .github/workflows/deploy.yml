@@ -47,7 +47,7 @@ jobs:
 
       - name: Apply database migrations
         if: inputs.database
-        run: supabase db push --password "$SUPABASE_DB_PASSWORD" --yes
+        run: supabase db push --remote --password "$SUPABASE_DB_PASSWORD" --yes
 
       - name: Set function secrets
         if: inputs.functions
