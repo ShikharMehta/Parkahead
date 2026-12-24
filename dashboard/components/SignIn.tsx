@@ -23,8 +23,14 @@ export function SignIn() {
       } else {
         await auth.verifyCode?.(email.trim(), code.trim());
       }
-    } catch {
-      setError(sent ? 'That code did not work.' : 'Could not send a code to that address.');
+    } catch (err) {
+      const reason = err instanceof Error && err.message ? ` (${err.message})` : '';
+      const limited = /rate limit|security purposes|seconds/i.test(reason);
+      setError(
+        (sent ? 'That code did not work.' : 'Could not send a code to that address.') +
+          (limited ? ' Too many emails were sent recently; wait a while and try again.' : '') +
+          reason,
+      );
     } finally {
       setBusy(false);
     }
