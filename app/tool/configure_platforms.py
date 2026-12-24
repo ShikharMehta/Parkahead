@@ -105,4 +105,24 @@ if not gradle_file.exists():
 patch(gradle_file, gradle)
 patch(ROOT / 'ios/Runner/Info.plist', plist)
 patch(ROOT / 'web/index.html', lambda t: t.replace('<title>parkahead</title>', '<title>ParkAhead</title>'))
+
+
+def web_manifest(t: str) -> str:
+    import json
+    m = json.loads(t)
+    m.update(name='ParkAhead', short_name='ParkAhead', background_color='#0F766E', theme_color='#0F766E',
+             description='Book a parking space before you arrive.')
+    return json.dumps(m, indent=4) + '\n'
+
+
+def web_index(t: str) -> str:
+    # iPhone "Add to Home Screen": app name and full-screen look.
+    t = t.replace('content="parkahead"', 'content="ParkAhead"')
+    if 'apple-mobile-web-app-capable' not in t:
+        t = t.replace('</head>', '  <meta name="apple-mobile-web-app-capable" content="yes">\n</head>', 1)
+    return t
+
+
+patch(ROOT / 'web/manifest.json', web_manifest)
+patch(ROOT / 'web/index.html', web_index)
 print(f'Platforms configured (plain HTTP {"allowed" if cleartext else "blocked"}).')

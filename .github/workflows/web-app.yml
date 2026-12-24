@@ -1,0 +1,66 @@
+name: Driver web app (GitHub Pages)
+
+# Publishes the live driver app as a website, for iPhone and laptop testing:
+#   https://<github-user>.github.io/<repo>/
+# Needs the PROD_SUPABASE_URL and PROD_SUPABASE_ANON_KEY secrets, and
+# Settings > Pages > Source set to "GitHub Actions" (one time).
+on:
+  push:
+    branches: [main]
+    paths: ['app/**', '.github/workflows/web-app.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency: pages
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    env:
+      PROD_SUPABASE_URL: ${{ secrets.PROD_SUPABASE_URL }}
+      PROD_SUPABASE_ANON_KEY: ${{ secrets.PROD_SUPABASE_ANON_KEY }}
+      PROD_WEB_URL: ${{ vars.PROD_WEB_URL }}
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      - name: Check the secrets are set
+        working-directory: .
+        run: |
+          if [ -z "$PROD_SUPABASE_URL" ] || [ -z "$PROD_SUPABASE_ANON_KEY" ]; then
+            echo "::error::Add the PROD_SUPABASE_URL and PROD_SUPABASE_ANON_KEY secrets first (see GO-LIVE.md)"; exit 1
+          fi
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: ./tool/ensure_platforms.sh
+      - name: Build the live web app
+        run: |
+          repo="${GITHUB_REPOSITORY#*/}"
+          flutter build web --release --base-href "/$repo/" \
+            --dart-define=PARKAHEAD_MODE=supabase \
+            --dart-define=SUPABASE_URL="$PROD_SUPABASE_URL" \
+            --dart-define=SUPABASE_ANON_KEY="$PROD_SUPABASE_ANON_KEY" \
+            --dart-define=PARKAHEAD_WEB_URL="$PROD_WEB_URL"
+          cp build/web/index.html build/web/404.html
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: app/build/web
+
+  deploy:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
